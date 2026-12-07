@@ -47,6 +47,7 @@ BUILD_PATCHES = [
     # mod menu and restored cut content
     'patch_modmenu.py',
     'patch_cutcontent.py',
+    'patch_faarooqslot.py',
 ]
 
 # Diagnostic patches that depend on another one.

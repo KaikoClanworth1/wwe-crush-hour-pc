@@ -102,6 +102,17 @@ namespace
     constexpr uint32_t kBradshawDisplay = 0x3EBCF8u;    // "Bradshaw" in the superstars' display names (16 bytes)
     constexpr uint32_t kTileDonorSlot = 12u;            // the ladder tile borrows Survivor Series' tile texture
     std::atomic<bool> g_ladderOn{false}, g_faarooqOn{false};
+    // Faarooq's own superstar select slot (builtin 5). The select screen keeps its roster as a byte list of superstar
+    // ids at Shell + 0x111D, 32 long, with its length at + 0x113D; a cursor (+ 0x15CE) moves along it and wraps at
+    // the length, and the screen shows a strip of portraits around the cursor. The roster enum has no 33rd superstar,
+    // so the slot is a 33rd list entry that plays as Bradshaw's id (29): the length becomes 33 and every read of the
+    // list goes through ps2x_charsel_entry, which answers 29 for entry 32 (it lies on the length byte). Which of the
+    // two a player picked is remembered at the pick (g_faarooqPicked): Faarooq's name is shown for id 29 and his car
+    // is loaded for it. One id for both means the game's own "already picked" rule keeps them out of one match.
+    constexpr uint32_t kSelectList = 0x111Du, kSelectCount = 0x113Du, kSelectCursor = 0x15CEu;
+    constexpr uint32_t kFaarooqSlot = 32u;
+    constexpr uint8_t kBradshawId = 29u;
+    std::atomic<bool> g_faarooqPicked{false};
     std::atomic<int> g_ladderTile{-1};                  // ps2x_ladder_tile_state
 
     bool featureOn()
@@ -360,8 +371,10 @@ namespace
                 found.push_back(m);
             m.id = "builtin:faarooq";
             m.name = "Faarooq (unused superstar)";
-            m.description = "Faarooq's finished but unused car, with Ron Simmons at the wheel, his weapons and Jim Ross "
-                            "calling his name: pick Bradshaw (his APA partner) to drive it.";
+            m.description = "Adds Faarooq to the superstar select, after Brock Lesnar: his finished but unused car, with "
+                            "Ron Simmons at the wheel, his weapons and Jim Ross calling his name. He shares Bradshaw's "
+                            "portrait and select-screen figure (the disc has none of his own), so the two cannot be in "
+                            "one match.";
             m.builtin = 5;
             found.push_back(m);
         }
@@ -522,16 +535,11 @@ namespace
                 g_ladderTile.store(-1);
             break;
         }
-        case 5: // Faarooq: his name where the game shows Bradshaw's (the car: ps2x_vehicle_name)
-        {
-            char *shown = reinterpret_cast<char *>(ram + kBradshawDisplay);
-            if (on && std::strcmp(shown, "Bradshaw") == 0)
-                std::memcpy(shown, "Faarooq\0", 9);
-            else if (!on && std::strcmp(shown, "Faarooq") == 0)
-                std::memcpy(shown, "Bradshaw", 9);
+        case 5: // Faarooq's select slot: the list length, names and car follow g_faarooqOn (faarooqSlot below)
             g_faarooqOn.store(on);
+            if (!on)
+                std::memcpy(ram + kBradshawDisplay, "Bradshaw", 9);
             break;
-        }
         default:
             break;
         }
@@ -848,6 +856,67 @@ namespace
 }
 
 // ---------------------------------------------------------------------------------------------------- EE side
+namespace
+{
+    void setBradshawName(uint8_t *rdram, bool faarooq)
+    {
+        char *shown = reinterpret_cast<char *>(rdram + kBradshawDisplay);
+        const char *want = faarooq ? "Faarooq" : "Bradshaw";
+        if (std::strcmp(shown, want) != 0)
+            std::memcpy(shown, want, std::strlen(want) + 1u);
+    }
+
+    // Every Shell::Update: the list length (33 with the slot, the game's 32 without) and the name shown for id 29 --
+    // Faarooq's while the cursor is on his slot, Bradshaw's on Bradshaw's, else whichever was picked.
+    void faarooqSlot(uint8_t *rdram, uint32_t shell)
+    {
+        uint8_t &count = rdram[(shell + kSelectCount) & (kRam - 1u)];
+        int8_t &cursor = reinterpret_cast<int8_t &>(rdram[(shell + kSelectCursor) & (kRam - 1u)]);
+        const bool on = g_faarooqOn.load();
+        if (on && count == kFaarooqSlot)
+            count = kFaarooqSlot + 1u;
+        else if (!on && count == kFaarooqSlot + 1u)
+        {
+            count = kFaarooqSlot;
+            if (cursor >= static_cast<int8_t>(kFaarooqSlot))
+                cursor = 0;
+        }
+        if (!on)
+            return;
+        if (cursor == static_cast<int8_t>(kFaarooqSlot))
+            setBradshawName(rdram, true);
+        else if (cursor >= 0 && cursor < static_cast<int8_t>(kFaarooqSlot) &&
+                 rdram[(shell + kSelectList + static_cast<uint32_t>(cursor)) & (kRam - 1u)] == kBradshawId)
+            setBradshawName(rdram, false);
+        else
+            setBradshawName(rdram, g_faarooqPicked.load());
+    }
+}
+
+// Every read of the select list (port/tools/patch_faarooqslot.py): `addr` = Shell + 0x111D + index. Entry 32 (the
+// Faarooq slot) answers Bradshaw's id. pick: 1 for a player's pick (OnSetPlayerSelection), 2 for taking a pick back
+// (OnRetractPlayerSelection), 0 for the rest (cursor, portrait strip, the CPUs' picks at launch).
+extern "C" uint32_t ps2x_charsel_entry(uint8_t *rdram, uint32_t addr, int pick)
+{
+    const uint32_t shell = g_shell.load();
+    if (g_faarooqOn.load() && shell && addr == shell + kSelectList + kFaarooqSlot)
+    {
+        if (pick)
+            g_faarooqPicked.store(pick == 1);
+        return kBradshawId;
+    }
+    const uint8_t v = rdram[addr & (kRam - 1u)];
+    if (pick && v == kBradshawId)
+        g_faarooqPicked.store(false);
+    return v;
+}
+
+// Shell::OnBeginCharacterSelect_Tag entry: a new superstar select starts with no Faarooq pick.
+extern "C" void ps2x_charsel_begin()
+{
+    g_faarooqPicked.store(false);
+}
+
 // Shell::Update (port/tools/patch_modmenu.py): the main menu's state, and the "options" highlight while the m plank
 // has the focus.
 extern "C" void ps2x_modmenu_shell(uint8_t *rdram, uint32_t shell)
@@ -857,6 +926,7 @@ extern "C" void ps2x_modmenu_shell(uint8_t *rdram, uint32_t shell)
     const int menu = static_cast<int8_t>(rdram[(shell + 0x109Cu) & (kRam - 1u)]);
     const int sel = static_cast<int8_t>(rdram[(shell + 0x109Du) & (kRam - 1u)]);
     g_shell.store(shell);
+    faarooqSlot(rdram, shell);
     g_menu.store(menu);
     g_sel.store(sel);
     g_shellSeen.store(nowSec());
@@ -1032,8 +1102,8 @@ extern "C" uint32_t ps2x_level_type(uint8_t *rdram, uint32_t name)
     return name;
 }
 
-// VehicleLoader::LoadVehicle entry: the vehicle bundle for a superstar's name -- Faarooq's for Bradshaw when that
-// mod is on (PS2X_FAAROOQ_FOR=<name>: another superstar's, for tests).
+// VehicleLoader::LoadVehicle entry: the vehicle bundle for a superstar's name -- Faarooq's for id 29 (Bradshaw's
+// name) when his select slot was picked (PS2X_FAAROOQ_FOR=<name>: always, for that superstar, for tests).
 extern "C" uint32_t ps2x_vehicle_name(uint8_t *rdram, uint32_t name)
 {
     static const std::string s_for = []()
@@ -1044,7 +1114,8 @@ extern "C" uint32_t ps2x_vehicle_name(uint8_t *rdram, uint32_t name)
     if (!rdram || !name || name >= kRam - 16u)
         return name;
     const char *who = reinterpret_cast<const char *>(rdram + name);
-    const bool swap = g_faarooqOn.load() && _strnicmp(who, s_for.c_str(), s_for.size() + 1) == 0;
+    const bool swap = g_faarooqOn.load() && (g_faarooqPicked.load() || std::getenv("PS2X_FAAROOQ_FOR")) &&
+                      _strnicmp(who, s_for.c_str(), s_for.size() + 1) == 0;
     std::printf("[mods] vehicle %.15s%s%c", who, swap ? " -> farooq" : "", 10);
     if (!swap)
         return name;
