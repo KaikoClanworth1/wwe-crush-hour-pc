@@ -2263,6 +2263,10 @@ namespace nrw
             std::vector<Im2DVertex> verts;
             std::vector<uint8_t> raw; // kicked packets (verify)
             uint64_t tag = 0;
+            // SCISSOR_1 values the program wrote (A+D) before its triangles; Im2DVertex::pad = 1 + index, 0 = none.
+            // The split-screen (2Cam) programs set each camera's half before drawing its copy of the particles.
+            std::vector<uint64_t> scissors;
+            uint32_t curScissor = 0;
         };
 
         // Kicked packets -> vertices, decoded like the GS's PACKED mode: ST sets S/T/Q (Q 0 -> 1), RGBAQ the colour,
@@ -2312,6 +2316,14 @@ namespace nrw
                             for (int k = 0; k < 4; ++k)
                                 rgba[k] = static_cast<uint8_t>(w[k] & 0xFFu);
                         }
+                        else if (reg == 0xEu && (w[2] & 0xFFu) == 0x40u) // A+D: SCISSOR_1
+                        {
+                            const uint64_t sc = static_cast<uint64_t>(w[0]) | (static_cast<uint64_t>(w[1]) << 32);
+                            auto it = std::find(o.scissors.begin(), o.scissors.end(), sc);
+                            if (it == o.scissors.end())
+                                it = o.scissors.insert(o.scissors.end(), sc);
+                            o.curScissor = static_cast<uint32_t>(it - o.scissors.begin()) + 1u;
+                        }
                         else if (reg == 4u || reg == 5u) // XYZF2 (the particle programs' choice) / XYZ2
                         {
                             Im2DVertex v;
@@ -2322,7 +2334,7 @@ namespace nrw
                             v.t = t;
                             v.q = q;
                             std::memcpy(v.rgba, rgba, 4);
-                            v.pad = 0;
+                            v.pad = o.curScissor;
                             o.verts.push_back(v);
                         }
                     }
@@ -2349,6 +2361,8 @@ namespace nrw
             g_pgenOut.verts.clear();
             g_pgenOut.raw.clear();
             g_pgenOut.tag = 0;
+            g_pgenOut.scissors.clear();
+            g_pgenOut.curScissor = 0;
             return ::ps2vu1nRunPrivate(j.prog->image.data(), j.prog->key, g_pgenMem, 0u, pgenKick, &g_pgenOut);
         }
 
@@ -2458,14 +2472,34 @@ namespace nrw
     }
 
     // marker(): run a PGen job's program now and fill the job's vertices / indices / GIF tag. False: nothing to draw.
+    // The split-screen (2Cam) programs draw each camera's copy of the particles into that camera's half: they write
+    // SCISSOR_1 (A+D) before each copy. A job is one draw, so the triangles are grouped by the scissor they were
+    // kicked under, and each group is a job of its own carrying that scissor (MeshJob::pad[0] = 0x80000000 | x0 |
+    // x1 << 11, pad[1] = y0 | y1 << 11; submitIm2D applies it): `job`, then g_pgenSecond, submitted right after it.
+    // Drawn with the registers' scissor (the other camera's half), player 1's smoke and sparks were cut away.
+    MeshJob g_pgenSecond;
+    bool g_pgenHasSecond = false;
+
+    void pgenScissorPad(uint64_t sc, MeshJob &out)
+    {
+        // SCISSOR register: SCAX0 bits 0..10, SCAX1 16..26, SCAY0 32..42, SCAY1 48..58.
+        const uint32_t x0 = sc & 0x7FFu, x1 = (sc >> 16) & 0x7FFu, y0 = (sc >> 32) & 0x7FFu, y1 = (sc >> 48) & 0x7FFu;
+        out.pad[0] = 0x80000000u | x0 | (x1 << 11);
+        out.pad[1] = y0 | (y1 << 11);
+    }
+
     bool pgenMarker(const Entry &e, MeshJob &job)
     {
+        g_pgenHasSecond = false;
         const PGenJob &j = g_pgenJobs[e.code & (kPGenJobs - 1u)];
         if (!pgenRun(j))
             return false;
-        // Triangles (the padding the program kicks to fill its last batch is degenerate: dropped).
-        static std::vector<uint16_t> tri;
-        tri.clear();
+        // Triangles by scissor group (the padding the program kicks to fill its last batch is degenerate: dropped).
+        // Groups past the second share the second job (not seen: the 2Cam programs set two).
+        static std::vector<uint16_t> tri[2];
+        uint32_t groupOf[2] = {0xFFFFFFFFu, 0xFFFFFFFFu};
+        tri[0].clear();
+        tri[1].clear();
         const std::vector<Im2DVertex> &v = g_pgenOut.verts;
         const uint32_t n = std::min<uint32_t>(static_cast<uint32_t>(v.size()) / 3u * 3u, 65535u / 3u * 3u);
         for (uint32_t i = 0; i < n; i += 3u)
@@ -2473,19 +2507,36 @@ namespace nrw
             const Im2DVertex &a = v[i], &b = v[i + 1u], &c = v[i + 2u];
             if ((a.x == b.x && a.y == b.y) || (a.x == c.x && a.y == c.y) || (b.x == c.x && b.y == c.y))
                 continue;
-            tri.insert(tri.end(), {static_cast<uint16_t>(i), static_cast<uint16_t>(i + 1u), static_cast<uint16_t>(i + 2u)});
+            const uint32_t slot = (groupOf[0] == 0xFFFFFFFFu || groupOf[0] == a.pad) ? 0u : 1u;
+            if (groupOf[slot] == 0xFFFFFFFFu)
+                groupOf[slot] = a.pad;
+            tri[slot].insert(tri[slot].end(), {static_cast<uint16_t>(i), static_cast<uint16_t>(i + 1u), static_cast<uint16_t>(i + 2u)});
         }
-        if (tri.empty())
+        if (tri[0].empty())
             return false;
         const uint32_t vAt = markerRingAlloc(n * static_cast<uint32_t>(sizeof(Im2DVertex)));
         std::memcpy(g_ring.data() + vAt, v.data(), n * sizeof(Im2DVertex));
-        const uint32_t iAt = markerRingAlloc(static_cast<uint32_t>(tri.size()) * 2u);
-        std::memcpy(g_ring.data() + iAt, tri.data(), tri.size() * 2u);
-        job.verts = vAt;
-        job.numVerts = n;
-        job.ringIndices = iAt;
-        job.numIndices = static_cast<uint32_t>(tri.size());
-        std::memcpy(job.vu[vuIndex(1018)], &g_pgenOut.tag, 8); // the program's GIF tag: PRE + PRIM (textured, blended)
+        for (uint32_t g = 0; g < 2u; ++g)
+        {
+            if (tri[g].empty())
+                continue;
+            if (g == 1u)
+            {
+                g_pgenSecond = job;
+                g_pgenHasSecond = true;
+            }
+            MeshJob &out = g == 0u ? job : g_pgenSecond;
+            const uint32_t iAt = markerRingAlloc(static_cast<uint32_t>(tri[g].size()) * 2u);
+            std::memcpy(g_ring.data() + iAt, tri[g].data(), tri[g].size() * 2u);
+            out.verts = vAt;
+            out.numVerts = n;
+            out.ringIndices = iAt;
+            out.numIndices = static_cast<uint32_t>(tri[g].size());
+            std::memcpy(out.vu[vuIndex(1018)], &g_pgenOut.tag, 8); // the program's GIF tag: PRE + PRIM (textured, blended)
+            out.pad[0] = out.pad[1] = 0u;
+            if (groupOf[g] != 0u && groupOf[g] <= g_pgenOut.scissors.size())
+                pgenScissorPad(g_pgenOut.scissors[groupOf[g] - 1u], out);
+        }
         return true;
     }
 
@@ -4042,6 +4093,7 @@ namespace nrw
 
     void marker(PS2Memory &memory, uint32_t index)
     {
+        g_pgenHasSecond = false; // set by pgenMarker for this marker only
         if (!g_gs)
             return;
         const Entry &e = g_table[index & (kTableSize - 1u)];
@@ -4197,6 +4249,16 @@ namespace nrw
             ps2GsThreadSubmit(*g_gs, bytes, sizeof(job));
         else
             dispatchPacket(*g_gs, bytes, sizeof(job));
+        if (g_pgenHasSecond)
+        {
+            // A split-screen particle run's other camera (pgenMarker).
+            g_pgenHasSecond = false;
+            const auto *second = reinterpret_cast<const uint8_t *>(&g_pgenSecond);
+            if (ps2GsThreadEnabled())
+                ps2GsThreadSubmit(*g_gs, second, sizeof(g_pgenSecond));
+            else
+                dispatchPacket(*g_gs, second, sizeof(g_pgenSecond));
+        }
     }
 
     void dispatchPacket(GS &gs, const uint8_t *data, uint32_t size)

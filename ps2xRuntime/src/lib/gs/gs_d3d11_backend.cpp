@@ -653,6 +653,13 @@ struct GSD3D11Backend::Impl
     bool frame3D = false;     // this frame drew perspective sectors / atomics into a frame-sized target
     bool hudOn = false;       // this frame's 2D correction (hudWidescreen() && the previous frame had 3D)
     bool displayWide = true;  // the latched frame: 16:9 (or 4:3 with bars)
+    // The latch follows drawn frames only: a present with no draws since the last one is the same game frame shown
+    // again (the game below the display's rate) and says nothing about 3D. Going back to 4:3 also waits for
+    // kNarrowAfter drawn frames without 3D, so a frame or two without world draws (a load hitch, a cut) does not
+    // flash the bars; a movie or loading screen still turns 4:3 within half a second.
+    uint64_t latchDraws = 0;
+    uint32_t framesWithout3D = 0;
+    static constexpr uint32_t kNarrowAfter = 30;
     GSDrawState pendingState{};
     bool hasPending = false;
     uint64_t frameCounter = 0;
@@ -2513,6 +2520,15 @@ struct GSD3D11Backend::Impl
         const auto *ix = reinterpret_cast<const uint16_t *>(ring + job.ringIndices);
         GSPrimitiveBatch b{};
         b.state = st;
+        if (job.pad[0] & 0x80000000u)
+        {
+            // A scissor the job carries (native_rw.cpp pgenMarker: the half a split-screen particle copy belongs to).
+            GSScissorReg &sc = b.state.context.scissor;
+            sc.x0 = static_cast<uint16_t>(job.pad[0] & 0x7FFu);
+            sc.x1 = static_cast<uint16_t>((job.pad[0] >> 11) & 0x7FFu);
+            sc.y0 = static_cast<uint16_t>(job.pad[1] & 0x7FFu);
+            sc.y1 = static_cast<uint16_t>((job.pad[1] >> 11) & 0x7FFu);
+        }
         b.vertexCount = 3;
         const bool rasterState = (job.stateFlags & nrw::kStateNative) != 0u && job.texture != 0u;
         // RwIm2D (screen space) is the 2D layer: with widescreen, triangles narrower than the frame are drawn 3/4 as
@@ -3605,9 +3621,15 @@ PresentationFrame GSD3D11Backend::Present(const GSPresentationRequest &request)
     {
         // Widescreen: this frame's aspect is the one its 2D was drawn for; the next frame decides from this one.
         static const bool s_hud = Impl::hudWidescreen();
-        d.displayWide = !s_hud || d.hudOn;
-        d.hudOn = s_hud && d.frame3D;
-        d.frame3D = false;
+        const uint64_t draws = d.statDraws + d.statNativeDraws;
+        if (draws != d.latchDraws)
+        {
+            d.latchDraws = draws;
+            d.displayWide = !s_hud || d.hudOn;
+            d.framesWithout3D = d.frame3D ? 0u : d.framesWithout3D + 1u;
+            d.hudOn = s_hud && (d.frame3D || (d.hudOn && d.framesWithout3D < Impl::kNarrowAfter));
+            d.frame3D = false;
+        }
     }
     PresentationFrame result{};
     if (d.gpuReady && d.presentRequest(request))
