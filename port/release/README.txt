@@ -56,6 +56,14 @@ Keyboard (acts as player 1):
   Start         Enter               Back         Tab or Right Shift
   Alt+Enter     toggle fullscreen   F1           FPS counter on/off
   F2            mod menu (BACK + RB on a controller)
+  F3            report a problem or suggest an idea
+
+Problems and ideas
+------------------
+Press F3 in the game (or mod menu, SETTINGS page, "Report a problem / suggest an idea"). Write in English, without
+web addresses. Nothing is sent before you press Send; the window says what is sent. "My reports" shows our answer.
+After a crash, start the game again and report it then: the log of the crashed run is kept and sent along.
+The logs are in Saved Games\WWE Crush Hour\logs.
 
 Settings  (GameFiles\ps2x_settings.ini, or in game: mod menu, LB / RB to the SETTINGS page)
 --------

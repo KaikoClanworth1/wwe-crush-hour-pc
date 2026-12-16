@@ -85,6 +85,13 @@ static LONG WINAPI ps2xCrashFilter(EXCEPTION_POINTERS *ep)
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+namespace reports // reports.cpp
+{
+    void openWindow();
+    void openSessionLog();
+    void flushLog();
+}
+
 namespace modmenu // mod_menu.cpp
 {
     void filterInput(ps2host::PadState *pads, int count, bool hotkeyDown);
@@ -353,6 +360,8 @@ float4 ps_main(VsOut i) : SV_Target
                     std::lock_guard lock(g_inputMutex);
                     g_keys[wp] = true;
                 }
+                if (wp == VK_F3 && !(lp & (1 << 30)))
+                    reports::openWindow();
                 if (wp == VK_F1 && !(lp & (1 << 30)))
                     g_showFps = !g_showFps;
                 if (wp == VK_RETURN && (lp & (1 << 29)) && hwnd == g_hwnd)
@@ -471,11 +480,17 @@ float4 ps_main(VsOut i) : SV_Target
         double nowSeconds();
 
         // shot_<n>.bmp; player 2's window (split screen) as shot_<n>_p2.bmp with the main window's number.
-        void saveScreenshot(int which = 0)
+        // The report window's "picture of the game now" (reports.cpp): taken once, at the next present.
+        std::mutex g_pictureMx;
+        std::function<void(std::vector<uint8_t> &&, uint32_t, uint32_t)> g_pictureDone;
+        std::atomic<bool> g_pictureWanted{false};
+
+        // A window's back buffer as tightly packed RGBA rows.
+        bool readBackBuffer(int which, std::vector<uint8_t> &pixels, uint32_t &w, uint32_t &h)
         {
             ComPtr<ID3D11Texture2D> back;
             if (FAILED(outWindow(which).swap->GetBuffer(0, IID_PPV_ARGS(&back))))
-                return;
+                return false;
             D3D11_TEXTURE2D_DESC td{};
             back->GetDesc(&td);
             td.Usage = D3D11_USAGE_STAGING;
@@ -484,19 +499,45 @@ float4 ps_main(VsOut i) : SV_Target
             td.MiscFlags = 0;
             ComPtr<ID3D11Texture2D> staging;
             if (FAILED(g_device->CreateTexture2D(&td, nullptr, &staging)))
-                return;
+                return false;
             g_ctx->CopyResource(staging.Get(), back.Get());
             D3D11_MAPPED_SUBRESOURCE m{};
             if (FAILED(g_ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &m)))
-                return;
-            // Copy the pixels out and write the file on a worker: a 6 MB write to a busy disk under the D3D
-            // lock stalled the GS thread for seconds (test runs only).
-            const uint32_t w = td.Width, h = td.Height;
-            std::vector<uint8_t> pixels(static_cast<size_t>(w) * h * 4u);
+                return false;
+            w = td.Width;
+            h = td.Height;
+            pixels.resize(static_cast<size_t>(w) * h * 4u);
             for (uint32_t y = 0; y < h; ++y)
                 std::memcpy(pixels.data() + static_cast<size_t>(y) * w * 4u,
                             static_cast<const uint8_t *>(m.pData) + static_cast<size_t>(y) * m.RowPitch, w * 4u);
             g_ctx->Unmap(staging.Get(), 0);
+            return true;
+        }
+
+        void givePicture()
+        {
+            if (!g_pictureWanted.exchange(false))
+                return;
+            std::function<void(std::vector<uint8_t> &&, uint32_t, uint32_t)> done;
+            {
+                std::lock_guard<std::mutex> lock(g_pictureMx);
+                done = std::move(g_pictureDone);
+                g_pictureDone = nullptr;
+            }
+            std::vector<uint8_t> pixels;
+            uint32_t w = 0, h = 0;
+            if (done && readBackBuffer(0, pixels, w, h))
+                done(std::move(pixels), w, h);
+        }
+
+        void saveScreenshot(int which = 0)
+        {
+            // Copy the pixels out and write the file on a worker: a 6 MB write to a busy disk under the D3D
+            // lock stalled the GS thread for seconds (test runs only).
+            std::vector<uint8_t> pixels;
+            uint32_t w = 0, h = 0;
+            if (!readBackBuffer(which, pixels, w, h))
+                return;
             char path[512];
             if (which == 0)
                 std::snprintf(path, sizeof(path), "%s/shot_%04d.bmp", g_shotDir.c_str(), g_shotIndex++);
@@ -797,6 +838,7 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
             g_ctx->PSSetShaderResources(0, 1, &nullSrv);
             if (which == 0)
             {
+                givePicture();
                 updateAndDrawFps(bh);
                 drawModMenu(bw, bh);
             }
@@ -842,6 +884,13 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
     }
 
     const HostConfig &config() { return g_config; }
+
+    void requestGamePicture(std::function<void(std::vector<uint8_t> &&, uint32_t, uint32_t)> done)
+    {
+        std::lock_guard<std::mutex> lock(g_pictureMx);
+        g_pictureDone = std::move(done);
+        g_pictureWanted.store(true);
+    }
 
     std::filesystem::path saveDirectory()
     {
@@ -1082,6 +1131,7 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
     {
         if (g_ready)
             return true;
+        reports::openSessionLog();
         SetUnhandledExceptionFilter(ps2xCrashFilter);
 
         QueryPerformanceFrequency(&g_qpcFreq);
@@ -1388,6 +1438,7 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
         }
         pollInput();
         serviceAudio();
+        reports::flushLog();
         const int fps = g_titleFps.load(), gameFps = g_titleGameFps.load();
         const bool split = g_window2Shown.load();
         if (g_hwnd && fps >= 0 && (fps != g_shownTitleFps || gameFps != g_shownTitleGameFps || split != g_shownTitleSplit))

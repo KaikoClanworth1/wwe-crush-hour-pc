@@ -48,6 +48,8 @@
 #include <string>
 #include <vector>
 
+namespace reports { void openWindow(); } // reports.cpp
+
 namespace nrw
 {
     void setTextureRemap(uint32_t from, uint32_t to); // native_rw.cpp
@@ -558,16 +560,17 @@ namespace
     std::atomic<uint32_t> g_dirty{1};     // panel needs a redraw
     int g_cursor = 0, g_scroll = 0;       // host thread
     int g_page = 0;                       // 0 = mods, 1 = settings (LB / RB switch)
-    int g_setCursor = 0;
+    int g_setCursor = 1; // (0 = the report window)
 
     // ------------------------------------------------------------------------------------------------ settings page
     struct SettingItem
     {
         ps2host::Setting id;
         const char *name, *desc;
-        enum Kind { kOnOff, kFps, kVolume, kFiltering } kind;
+        enum Kind { kOnOff, kFps, kVolume, kFiltering, kReport } kind; // kReport: no setting, opens the report window
     };
     constexpr SettingItem kSettings[] = {
+        {ps2host::Setting::ShowFps, "Report a problem / suggest an idea", "Opens a window to write to us and to read our answers (F3 opens it anywhere). Nothing is sent before you press Send there.", SettingItem::kReport},
         {ps2host::Setting::MasterVolume, "Master volume", "Scales all game audio.", SettingItem::kVolume},
         {ps2host::Setting::EffectsVolume, "Effects volume", "Engines, crashes, weapons and the crowd.", SettingItem::kVolume},
         {ps2host::Setting::CommentaryVolume, "Commentary volume", "The commentator.", SettingItem::kVolume},
@@ -587,6 +590,7 @@ namespace
         const int v = ps2host::getSetting(item.id);
         switch (item.kind)
         {
+        case SettingItem::kReport: return "OPEN";
         case SettingItem::kOnOff: return v ? "ON" : "OFF";
         case SettingItem::kFps: return v == 0 ? "DISPLAY" : std::to_string(v);
         case SettingItem::kVolume: return std::to_string(v) + "%";
@@ -601,6 +605,10 @@ namespace
         const int v = ps2host::getSetting(item.id);
         switch (item.kind)
         {
+        case SettingItem::kReport:
+            if (wrap) // A only
+                reports::openWindow();
+            break;
         case SettingItem::kOnOff: ps2host::setSetting(item.id, v ? 0 : 1); break;
         case SettingItem::kFps:
         {
@@ -1418,7 +1426,7 @@ namespace modmenu
                     for (const SettingItem &item : kSettings)
                     {
                         const int v = ps2host::getSetting(item.id);
-                        const bool lit = item.kind == SettingItem::kVolume ? v > 0 : (item.kind == SettingItem::kFps ? (v == 0 || v >= 60) : v != 0);
+                        const bool lit = item.kind == SettingItem::kReport || item.kind == SettingItem::kVolume ? (item.kind == SettingItem::kReport || v > 0) : (item.kind == SettingItem::kFps ? (v == 0 || v >= 60) : v != 0);
                         rows.push_back({item.name, item.desc, source, lit, false, settingValue(item)});
                     }
                     cursor = g_setCursor;

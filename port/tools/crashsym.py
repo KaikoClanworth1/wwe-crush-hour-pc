@@ -26,7 +26,7 @@ for line in open(log, encoding='utf-8', errors='replace'):
     if not line.startswith('[crash]'):
         continue
     m = re.search(r'(\S+)\+0x([0-9a-f]+)', line)
-    if m and m.group(1).lower().startswith('ps2entryrunner'):
+    if m and m.group(1).lower().startswith(('ps2entryrunner', 'wwecrushhour')):
         off = int(m.group(2), 16)
         i = bisect.bisect_right(addrs, off) - 1
         name = syms[i][1] if i >= 0 else '?'
