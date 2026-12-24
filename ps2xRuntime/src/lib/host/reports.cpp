@@ -1468,10 +1468,12 @@ namespace reports
     }
 
     // At start-up: without a console or a redirection (the release build), the program's output goes to the log.
+    // Under RecompLauncher it always does: the launcher sends the newest log in its data folder with a crash report.
     void openSessionLog()
     {
         const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
-        if (out && out != INVALID_HANDLE_VALUE && GetFileType(out) != FILE_TYPE_UNKNOWN)
+        const wchar_t *launcher = _wgetenv(L"RECOMPLAUNCHER_DATA");
+        if (!(launcher && *launcher) && out && out != INVALID_HANDLE_VALUE && GetFileType(out) != FILE_TYPE_UNKNOWN)
             return;
         const fs::path folder = dataFolder(L"logs"), log = folder / L"game.log";
         MoveFileExW(log.c_str(), (folder / L"game.prev.log").c_str(), MOVEFILE_REPLACE_EXISTING);

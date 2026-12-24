@@ -579,6 +579,14 @@ namespace
             defaults.hostRoot = defaults.elfDirectory;
             defaults.cdRoot = defaults.elfDirectory;
             defaults.mcRoot = defaults.elfDirectory / "mc0";
+            // Under RecompLauncher the memory cards live in its data folder from the start (the working
+            // directory there is the install folder, which updates replace).
+#if defined(_WIN32)
+            if (const wchar_t *data = _wgetenv(L"RECOMPLAUNCHER_DATA"); data && *data)
+#else
+            if (const char *data = std::getenv("RECOMPLAUNCHER_DATA"); data && *data)
+#endif
+                defaults.mcRoot = std::filesystem::path(data) / "mc0";
             return defaults;
         }();
 

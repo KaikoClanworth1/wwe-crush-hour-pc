@@ -17,6 +17,7 @@
 #include <xaudio2.h>
 #include <Xinput.h>
 #include <shlobj.h>
+#include <shellapi.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -27,6 +28,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -896,6 +899,9 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
     {
         if (const wchar_t *dir = _wgetenv(L"PS2X_SAVE_DIR"); dir && *dir)
             return dir;
+        // Under RecompLauncher everything the game writes (saves, logs, reports) goes in the game's data folder.
+        if (const wchar_t *data = _wgetenv(L"RECOMPLAUNCHER_DATA"); data && *data)
+            return data;
         if (!g_config.saveFolder.empty())
             return g_config.saveFolder;
         PWSTR savedGames = nullptr;
@@ -1005,8 +1011,19 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
         std::vector<std::filesystem::path> candidates;
         std::error_code ec;
         const std::filesystem::path name(iniName);
-        candidates.push_back(std::filesystem::absolute(name, ec));
-        if (name.is_relative())
+        const wchar_t *launcherData = _wgetenv(L"RECOMPLAUNCHER_DATA");
+        const bool inLauncherData = launcherData && *launcherData && name.is_relative();
+        if (inLauncherData)
+        {
+            // RecompLauncher: the settings, and the Mods and Textures folders beside them, live in its data folder.
+            const std::filesystem::path dataDir(launcherData);
+            std::filesystem::create_directories(dataDir / "Mods", ec);
+            std::filesystem::create_directories(dataDir / "Textures", ec);
+            candidates.push_back(dataDir / name);
+        }
+        else
+            candidates.push_back(std::filesystem::absolute(name, ec));
+        if (name.is_relative() && !inLauncherData)
         {
             wchar_t exe[MAX_PATH];
             const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -1133,6 +1150,10 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
             return true;
         reports::openSessionLog();
         SetUnhandledExceptionFilter(ps2xCrashFilter);
+        // RecompLauncher's Big Picture mode (a controller on the couch): start full screen. The settings file keeps
+        // its own value.
+        if (const char *mode = std::getenv("RECOMPLAUNCHER_MODE"); mode && std::strcmp(mode, "bigpicture") == 0)
+            g_config.fullscreen = true;
 
         QueryPerformanceFrequency(&g_qpcFreq);
         QueryPerformanceCounter(&g_qpcStart);
@@ -1784,4 +1805,240 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
         g_profThread.detach();
     }
 
+}
+
+// RecompLauncher's setup step (port/docs/recomplauncher.md):
+//   WWECrushHour.exe --prepare --to <folder> --game=<disc image>
+// copies the game's files from the player's own disc image (.iso, the USA release SLUS-20385) into <folder>,
+// with no window, printing "progress <0..1> <text>" lines, and exits. It runs before main(), so nothing of the
+// game starts. Without --prepare this does nothing.
+namespace
+{
+    namespace fs = std::filesystem;
+
+    constexpr const char *kPrepareVersion = "wwe-crush-hour-prepare 1"; // change when what the step writes changes
+    constexpr const char *kPrepareMarker = ".recomp-prepared";        // written last: the copy is complete
+    constexpr uint32_t kSector = 2048;
+    constexpr uint64_t kElfSize = 23025524; // SLUS_203.85 of the USA release
+
+    struct IsoFile
+    {
+        fs::path rel;
+        uint32_t lba = 0;
+        uint32_t size = 0;
+    };
+
+    uint32_t isoLe32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<uint32_t>(p[3]) << 24); }
+
+    bool isoRead(std::ifstream &iso, uint64_t offset, void *out, size_t size)
+    {
+        iso.clear();
+        iso.seekg(static_cast<std::streamoff>(offset));
+        iso.read(static_cast<char *>(out), static_cast<std::streamsize>(size));
+        return static_cast<size_t>(iso.gcount()) == size;
+    }
+
+    // One ISO 9660 directory and everything below it.
+    bool isoWalk(std::ifstream &iso, uint32_t lba, uint32_t size, const fs::path &rel, std::vector<IsoFile> &out, int depth)
+    {
+        if (depth > 16 || size == 0 || size > (16u << 20))
+            return false;
+        std::vector<uint8_t> dir(size);
+        if (!isoRead(iso, static_cast<uint64_t>(lba) * kSector, dir.data(), size))
+            return false;
+        for (size_t p = 0; p < size;)
+        {
+            const uint8_t len = dir[p];
+            if (len == 0) // records never cross a sector: the rest of this one is empty
+            {
+                p = (p / kSector + 1) * kSector;
+                continue;
+            }
+            if (len < 34 || p + len > size || 33u + dir[p + 32] > len)
+                return false;
+            const uint8_t *r = &dir[p];
+            p += len;
+            const uint8_t nameLen = r[32];
+            if (nameLen == 1 && (r[33] == 0 || r[33] == 1)) // "." and ".."
+                continue;
+            std::string name(reinterpret_cast<const char *>(r + 33), nameLen);
+            name = name.substr(0, name.find(';')); // "SLUS_203.85;1"
+            if (!name.empty() && name.back() == '.')
+                name.pop_back();
+            if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\:") != std::string::npos)
+                return false;
+            if (r[25] & 2)
+            {
+                if (!isoWalk(iso, isoLe32(r + 2), isoLe32(r + 10), rel / name, out, depth + 1))
+                    return false;
+            }
+            else
+                out.push_back({rel / name, isoLe32(r + 2), isoLe32(r + 10)});
+        }
+        return true;
+    }
+
+    void prepareSay(const std::string &line)
+    {
+        std::fputs(line.c_str(), stdout);
+        std::fputc('\n', stdout);
+        std::fflush(stdout);
+    }
+
+    void prepareProgress(double done, const std::string &text)
+    {
+        char num[32];
+        std::snprintf(num, sizeof(num), "%.3f", std::clamp(done, 0.0, 1.0));
+        prepareSay(std::string("progress ") + num + " " + text);
+    }
+
+    bool prepareIsDone(const fs::path &to)
+    {
+        std::error_code ec;
+        std::ifstream marker(to / kPrepareMarker);
+        std::string line;
+        std::getline(marker, line);
+        return line == kPrepareVersion && fs::file_size(to / "SLUS_203.85", ec) == kElfSize && !ec;
+    }
+
+    int runPrepare(const std::vector<std::wstring> &args)
+    {
+        fs::path to, game;
+        for (size_t i = 0; i < args.size(); ++i)
+        {
+            const std::wstring &a = args[i];
+            if (a == L"--to" && i + 1 < args.size())
+                to = args[++i];
+            else if (a.rfind(L"--to=", 0) == 0)
+                to = a.substr(5);
+            else if (a == L"--game" && i + 1 < args.size())
+                game = args[++i];
+            else if (a.rfind(L"--game=", 0) == 0)
+                game = a.substr(7);
+        }
+        if (to.empty())
+        {
+            prepareSay("Setup needs --to <folder>: where to put the game's files.");
+            return 2;
+        }
+        std::error_code ec;
+        to = fs::absolute(to, ec);
+        if (prepareIsDone(to))
+        {
+            prepareProgress(1.0, "Already built");
+            return 0;
+        }
+        if (game.empty())
+        {
+            prepareSay("Choose your WWE Crush Hour disc image (.iso) to set the game up.");
+            return 2;
+        }
+
+        prepareProgress(0.0, "Reading your disc image");
+        std::ifstream iso(game, std::ios::binary);
+        uint8_t pvd[kSector];
+        if (!iso || !isoRead(iso, 16ull * kSector, pvd, kSector) || pvd[0] != 1 || std::memcmp(pvd + 1, "CD001", 5) != 0)
+        {
+            prepareSay("wrong-input game That isn't a PlayStation 2 disc image. Choose the .iso of your WWE Crush Hour disc.");
+            return 2;
+        }
+        std::vector<IsoFile> files;
+        if (!isoWalk(iso, isoLe32(pvd + 156 + 2), isoLe32(pvd + 156 + 10), fs::path(), files, 0))
+        {
+            prepareSay("wrong-input game The disc image is damaged or incomplete. Make it from your disc again.");
+            return 7;
+        }
+        const auto elf = std::find_if(files.begin(), files.end(), [](const IsoFile &f) { return f.rel == fs::path("SLUS_203.85"); });
+        if (elf == files.end())
+        {
+            prepareSay("wrong-input game That is another game. This port needs WWE Crush Hour for the PlayStation 2, USA release (SLUS-20385).");
+            return 3;
+        }
+        if (elf->size != kElfSize)
+        {
+            prepareSay("wrong-input game That is another release of WWE Crush Hour. This port needs the USA release (SLUS-20385).");
+            return 3;
+        }
+
+        uint64_t total = 0;
+        for (const IsoFile &f : files)
+            total += f.size;
+        fs::create_directories(to, ec);
+        const fs::space_info space = fs::space(to, ec);
+        if (!ec && space.available < total + (64ull << 20))
+        {
+            char need[64];
+            std::snprintf(need, sizeof(need), "%.1f GB", static_cast<double>(total + (64ull << 20)) / 1e9);
+            prepareSay(std::string("There is not enough room on that drive. The game's files need ") + need + ".");
+            return 5;
+        }
+
+        // A run that was cut short left no marker: this run writes every file again.
+        fs::remove(to / kPrepareMarker, ec);
+        std::vector<char> buf(4u << 20);
+        uint64_t copied = 0;
+        double shown = -1.0;
+        for (size_t n = 0; n < files.size(); ++n)
+        {
+            const IsoFile &f = files[n];
+            const fs::path dest = to / f.rel;
+            fs::create_directories(dest.parent_path(), ec);
+            fs::permissions(dest, fs::perms::owner_write, fs::perm_options::add, ec); // an older read-only copy
+            std::ofstream out(dest, std::ios::binary | std::ios::trunc);
+            if (!out)
+            {
+                prepareSay("Windows does not let the game's files be written to that folder.");
+                return 4;
+            }
+            for (uint32_t left = f.size, at = 0; left > 0;)
+            {
+                const uint32_t chunk = std::min<uint32_t>(left, static_cast<uint32_t>(buf.size()));
+                if (!isoRead(iso, static_cast<uint64_t>(f.lba) * kSector + at, buf.data(), chunk))
+                {
+                    prepareSay("wrong-input game The disc image is damaged or incomplete. Make it from your disc again.");
+                    return 7;
+                }
+                if (!out.write(buf.data(), chunk))
+                {
+                    prepareSay("Writing the game's files failed. Is the drive full?");
+                    return 5;
+                }
+                left -= chunk;
+                at += chunk;
+                copied += chunk;
+                const double done = total ? static_cast<double>(copied) / static_cast<double>(total) : 1.0;
+                if (done - shown >= 0.01)
+                {
+                    shown = done;
+                    prepareProgress(done * 0.99, "Copying the game from your disc (" + std::to_string(n + 1) + " of " +
+                                                     std::to_string(files.size()) + " files)");
+                }
+            }
+        }
+        std::ofstream marker(to / kPrepareMarker, std::ios::trunc);
+        marker << kPrepareVersion << '\n';
+        marker.close();
+        if (!marker)
+        {
+            prepareSay("Windows does not let the game's files be written to that folder.");
+            return 4;
+        }
+        prepareProgress(1.0, "Done");
+        return 0;
+    }
+
+    [[maybe_unused]] const int g_prepareRun = []
+    {
+        int argc = 0;
+        LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        if (!argv)
+            return 0;
+        const std::vector<std::wstring> args(argv + 1, argv + argc);
+        LocalFree(argv);
+        if (std::find(args.begin(), args.end(), std::wstring(L"--prepare")) == args.end())
+            return 0;
+        const int code = runPrepare(args);
+        std::fflush(stdout);
+        std::_Exit(code);
+    }();
 }
