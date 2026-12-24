@@ -10,6 +10,10 @@
 </p>
 
 <p align="center">
+  <a href="https://recomplauncher.com/game/wwe-crush-hour-pc"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+</p>
+
+<p align="center">
   <img src="docs/images/title.jpg" alt="The title screen: the Crush Hour sign over a scrapyard, with searchlights and burning barrels" width="100%">
 </p>
 
