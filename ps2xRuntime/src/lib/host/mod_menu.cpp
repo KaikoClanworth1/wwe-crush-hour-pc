@@ -808,7 +808,15 @@ namespace
         else
             text(fDesc, L"No mods found.", RECT{S(40), descY + S(4), static_cast<int>(W) - S(40), descY + S(40)}, RGB(185, 187, 198), DT_LEFT | DT_TOP);
 
-        // Footer: button glyphs as the Xbox colours.
+        // Footer: button glyphs as the Xbox colours, or the PlayStation ones when the game shows its own PS2 prompts
+        // (RecompLauncher reports a PlayStation pad, or PS2X_XBOX_ICONS=0; see applyTexturePatches).
+        static const bool s_psPad = []()
+        {
+            if (const char *v = std::getenv("PS2X_XBOX_ICONS"); v && *v)
+                return *v == '0';
+            const char *pad = std::getenv("RECOMPLAUNCHER_PAD");
+            return pad && std::strcmp(pad, "playstation") == 0;
+        }();
         const int fy = static_cast<int>(H) - S(46);
         auto btn = [&](int x, COLORREF c, const wchar_t *letter, const wchar_t *label)
         {
@@ -825,9 +833,20 @@ namespace
             return x + S(38) + S(static_cast<float>(wcslen(label)) * 12.0f) + S(30);
         };
         int bx = S(40);
-        bx = btn(bx, RGB(60, 170, 60), L"A", page == 0 ? L"Toggle" : L"Change");
-        bx = btn(bx, RGB(200, 40, 40), L"B", L"Back");
-        text(fSmall, page == 0 ? L"LB / RB: settings   Add mods: .pnach files in the Mods folder" : L"LB / RB: mods   LEFT / RIGHT: change",
+        if (s_psPad)
+        {
+            bx = btn(bx, RGB(60, 110, 200), L"\u2715", page == 0 ? L"Toggle" : L"Change"); // Cross
+            bx = btn(bx, RGB(200, 40, 40), L"\u25CB", L"Back");                            // Circle
+        }
+        else
+        {
+            bx = btn(bx, RGB(60, 170, 60), L"A", page == 0 ? L"Toggle" : L"Change");
+            bx = btn(bx, RGB(200, 40, 40), L"B", L"Back");
+        }
+        const wchar_t *shoulders = s_psPad ? L"L1 / R1" : L"LB / RB";
+        const std::wstring hint = page == 0 ? std::wstring(shoulders) + L": settings   Add mods: .pnach files in the Mods folder"
+                                            : std::wstring(shoulders) + L": mods   LEFT / RIGHT: change";
+        text(fSmall, hint.c_str(),
              RECT{bx, fy, static_cast<int>(W) - S(36), fy + S(30)}, RGB(120, 122, 136), DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 
         for (HFONT f : {fTitle, fRow, fBadge, fDesc, fSmall, fBtn})

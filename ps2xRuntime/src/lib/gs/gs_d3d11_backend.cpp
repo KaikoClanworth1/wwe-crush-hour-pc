@@ -2411,7 +2411,11 @@ struct GSD3D11Backend::Impl
         static const bool s_icons = []()
         {
             const char *v = std::getenv("PS2X_XBOX_ICONS");
-            return !(v && *v == '0');
+            if (v && *v)
+                return *v != '0';
+            // RecompLauncher names the controller plugged in: with a PlayStation pad the game keeps its own prompts.
+            const char *pad = std::getenv("RECOMPLAUNCHER_PAD");
+            return !(pad && std::strcmp(pad, "playstation") == 0);
         }();
         if (tw != 512u || (th != 256u && th != 512u) || pixels.size() < static_cast<size_t>(tw) * th)
             return;
