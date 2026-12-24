@@ -46,6 +46,7 @@ BUILD_PATCHES = [
     'patch_im2d.py',
     # mod menu and restored cut content
     'patch_modmenu.py',
+    'patch_achievements.py',
     'patch_cutcontent.py',
     'patch_faarooqslot.py',
 ]

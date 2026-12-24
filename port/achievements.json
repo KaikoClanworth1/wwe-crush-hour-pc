@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "game": "wwe-crush-hour-pc",
+  "source": "events",
+  "console": "ps2",
+  "copies": ["SLUS-20385"],
+  "achievements": [
+    { "id": 1, "title": "Crash Course", "description": "Win your first match", "points": 5, "type": "progression", "event": "win", "icon": "car" },
+    { "id": 2, "title": "Monday Night Mayhem", "description": "Win a match in the RAW arena", "points": 10, "event": "win_raw", "icon": "flame:red" },
+    { "id": 3, "title": "SmackDown!", "description": "Win a match in the SmackDown arena", "points": 10, "event": "win_smack_down", "icon": "bolt:blue" },
+    { "id": 4, "title": "Iron Will", "description": "Win a match in the Iron Man arena", "points": 10, "event": "win_ironman", "icon": "timer" },
+    { "id": 5, "title": "Sole Survivor", "description": "Win a match in the Survivor Series arena", "points": 10, "event": "win_survivor_series", "icon": "shield" },
+    { "id": 6, "title": "Locked In", "description": "Win a match in the Cage Match arena", "points": 10, "event": "win_cage_match", "icon": "key" },
+    { "id": 7, "title": "Timber!", "description": "Win a match in the Lumberjack arena", "points": 10, "event": "win_lumberjack", "icon": "leaf:green" },
+    { "id": 8, "title": "Run the Gauntlet", "description": "Win a match in the Running the Gauntlet arena", "points": 10, "event": "win_running_gauntlet", "icon": "fast" },
+    { "id": 9, "title": "Hold the Gold", "description": "Win a match in the Hardcore arena", "points": 10, "event": "win_hardcore_arena", "icon": "medal:gold" },
+    { "id": 10, "title": "Last Car Standing", "description": "Win a match in the Battle Royal arena", "points": 10, "event": "win_battle_royal", "icon": "swords" },
+    { "id": 11, "title": "Rumble Ready", "description": "Win a match in the Royal Rumble arena", "points": 25, "event": "win_royal_rumble", "icon": "crown:purple" },
+    { "id": 12, "title": "Hell on Wheels", "description": "Win a match in the Hell in a Cell arena", "points": 25, "event": "win_hell_inthe_cell", "icon": "skull:red" },
+    { "id": 13, "title": "King of the Road", "description": "Win a match in the King of the Ring arena", "points": 25, "event": "win_kotr", "icon": "crown:gold" },
+    { "id": 14, "title": "That's the Bottom Line", "description": "Win a match in the Bottom Line arena", "points": 10, "event": "win_art_test", "icon": "target" },
+    { "id": 15, "title": "Every Car for Itself", "description": "Win a Free for All", "points": 10, "event": "win_mode_deathmatch", "icon": "crosshair" },
+    { "id": 16, "title": "Tag, You're It", "description": "Win a Tag Team match", "points": 10, "event": "win_mode_tagteam", "icon": "together" },
+    { "id": 17, "title": "Demolition Man", "description": "Win a Demolition Derby", "points": 10, "event": "win_mode_demolition", "icon": "bomb" },
+    { "id": 18, "title": "Season Opener", "description": "Win a match in a season", "points": 5, "type": "progression", "event": "season_win", "icon": "flag" },
+    { "id": 19, "title": "Boss Fight", "description": "Beat a season's boss", "points": 25, "type": "progression", "event": "win_mode_boss", "icon": "sword" },
+    { "id": 20, "title": "Champion of Crush Hour", "description": "Finish a season", "points": 50, "type": "win", "event": "season_done", "icon": "trophy:gold" },
+    { "id": 21, "title": "Better Together", "description": "Win a match with two players", "points": 10, "bonus": true, "event": "win_2p", "icon": "controller" },
+    { "id": 22, "title": "Climb the Ladder", "description": "Win a match in the restored Ladder arena", "points": 10, "bonus": true, "event": "win_ladder", "icon": "steps" }
+  ]
+}

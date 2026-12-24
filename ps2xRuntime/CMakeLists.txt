@@ -456,6 +456,16 @@ if(PS2X_NATIVE_HOST)
     FetchContent_MakeAvailable(libchdr)
     target_link_libraries(ps2_runtime PRIVATE chdr-static)
 
+    # Recomp Achievements (host/achievements.cpp): reports wins and seasons to RecompLauncher; does nothing without
+    # it. The library's own license (free for games; GPL games may use it under the GPL) and rcheevos / cJSON (MIT).
+    FetchContent_Declare(rl_achievements
+        GIT_REPOSITORY https://github.com/elripalda/RecompAchievements.git
+        GIT_TAG 493eca89f4951a6055008bcdba83e00ed39aeae5
+        SOURCE_SUBDIR sdk)
+    FetchContent_MakeAvailable(rl_achievements)
+    target_sources(ps2_runtime PRIVATE src/lib/host/achievements.cpp)
+    target_link_libraries(ps2_runtime PRIVATE rl_achievements)
+
     # Private so the (huge) recompiled runner target is not rebuilt when host code changes.
     target_compile_definitions(ps2_runtime PRIVATE PS2X_NATIVE_HOST=1 NOMINMAX WIN32_LEAN_AND_MEAN)
 else()
