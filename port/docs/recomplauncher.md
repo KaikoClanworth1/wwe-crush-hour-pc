@@ -18,6 +18,12 @@ repo; the port is listed there as `wwe-crush-hour-pc`.
 
 ## The setup step (`--prepare`, win32_host.cpp)
 
+The disc image is a plain `.iso` or a `.chd` (libchdr, fetched by CMake at a pinned commit; told apart by the
+file's first bytes, not its name). A CHD made with `chdman createdvd` / `createhd` holds the 2048-byte sectors as
+they are; one made with `createcd` holds 2448-byte frames, with the data at an offset set by the track's mode
+and its stored pregap skipped. The launcher checks a `.chd` by the serial only (`ids`): `iso9660` can't see into
+one, and the step refuses another game itself.
+
 Runs before `main()` and exits, with no window: reads the ISO 9660 file system of the image, copies every file
 and prints `progress <0..1> <text>` lines. `.recomp-prepared` in the folder (the step's version) is written last,
 so a run that was cut short counts as not done and the next run copies everything again. With the marker and

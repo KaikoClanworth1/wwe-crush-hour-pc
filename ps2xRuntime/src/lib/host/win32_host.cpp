@@ -18,6 +18,7 @@
 #include <Xinput.h>
 #include <shlobj.h>
 #include <shellapi.h>
+#include <libchdr/chd.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -1972,7 +1973,7 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
 
 // RecompLauncher's setup step (port/docs/recomplauncher.md):
 //   WWECrushHour.exe --prepare --to <folder> --game=<disc image>
-// copies the game's files from the player's own disc image (.iso, the USA release SLUS-20385) into <folder>,
+// copies the game's files from the player's own disc image (.iso or .chd, the USA release SLUS-20385) into <folder>,
 // with no window, printing "progress <0..1> <text>" lines, and exits. It runs before main(), so nothing of the
 // game starts. Without --prepare this does nothing.
 namespace
@@ -1993,16 +1994,116 @@ namespace
 
     uint32_t isoLe32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<uint32_t>(p[3]) << 24); }
 
-    bool isoRead(std::ifstream &iso, uint64_t offset, void *out, size_t size)
+    // The player's disc image as the 2048-byte sectors of its ISO 9660 file system: a plain .iso, or a CHD
+    // (libchdr; chdman createdvd / createhd store the sectors as they are, createcd stores 2448-byte frames
+    // with the sector's data at an offset that depends on the track's mode).
+    class DiscImage
     {
-        iso.clear();
-        iso.seekg(static_cast<std::streamoff>(offset));
-        iso.read(static_cast<char *>(out), static_cast<std::streamsize>(size));
-        return static_cast<size_t>(iso.gcount()) == size;
-    }
+    public:
+        DiscImage() = default;
+        DiscImage(const DiscImage &) = delete;
+        DiscImage &operator=(const DiscImage &) = delete;
+        ~DiscImage()
+        {
+            if (m_chd)
+                chd_close(m_chd);
+            if (m_file) // chd_open_file never closes the FILE it is given
+                std::fclose(m_file);
+        }
+
+        // "" when it opened; otherwise why not, in words for the player.
+        std::string open(const fs::path &path)
+        {
+            m_file = _wfopen(path.c_str(), L"rb");
+            if (!m_file)
+                return "That file can't be opened. Choose the .iso or .chd of your WWE Crush Hour disc.";
+            char magic[8] = {};
+            const bool chd = std::fread(magic, 1, sizeof(magic), m_file) == sizeof(magic) &&
+                             std::memcmp(magic, "MComprHD", sizeof(magic)) == 0;
+            _fseeki64(m_file, 0, SEEK_SET);
+            if (!chd)
+                return "";
+            if (chd_open_file(m_file, CHD_OPEN_READ, nullptr, &m_chd) != CHDERR_NONE)
+            {
+                m_chd = nullptr;
+                return "That .chd file is damaged, or it's a CHD that needs another one beside it. Make it from your disc again.";
+            }
+            const chd_header *h = chd_get_header(m_chd);
+            m_hunkBytes = h->hunkbytes;
+            m_totalHunks = h->totalhunks;
+            m_hunk.resize(m_hunkBytes);
+            char meta[512] = {};
+            uint32_t len = 0, tag = 0;
+            uint8_t flags = 0;
+            if (chd_get_metadata(m_chd, CDROM_TRACK_METADATA2_TAG, 0, meta, sizeof(meta) - 1, &len, &tag, &flags) == CHDERR_NONE ||
+                chd_get_metadata(m_chd, CDROM_TRACK_METADATA_TAG, 0, meta, sizeof(meta) - 1, &len, &tag, &flags) == CHDERR_NONE)
+            {
+                // A CD image: the first track holds the file system.
+                meta[std::min<size_t>(len, sizeof(meta) - 1)] = 0;
+                char type[32] = {}, pgtype[32] = {};
+                int pregap = 0;
+                if (const char *t = std::strstr(meta, "TYPE:"))
+                    std::sscanf(t + 5, "%31s", type);
+                if (const char *p = std::strstr(meta, "PREGAP:"))
+                    pregap = std::atoi(p + 7);
+                if (const char *p = std::strstr(meta, "PGTYPE:"))
+                    std::sscanf(p + 7, "%31s", pgtype);
+                const std::string t = type;
+                m_frameBytes = 2352 + 96; // CD_FRAME_SIZE: sector and subcode
+                m_dataOffset = t == "MODE1_RAW" ? 16u : t == "MODE2_RAW" ? 24u : (t == "MODE2_FORM_MIX" || t == "MODE2") ? 8u : 0u;
+                if (t == "AUDIO")
+                    return "That .chd holds a music CD, not the game. Make it from your WWE Crush Hour disc again.";
+                if (pgtype[0] == 'V') // the pregap's frames are in the image, before the track's data
+                    m_firstFrame = static_cast<uint32_t>(std::max(0, pregap));
+            }
+            return "";
+        }
+
+        bool read(uint64_t offset, void *out, size_t size)
+        {
+            if (!m_chd)
+            {
+                return _fseeki64(m_file, static_cast<long long>(offset), SEEK_SET) == 0 &&
+                       std::fread(out, 1, size, m_file) == size;
+            }
+            auto *dst = static_cast<uint8_t *>(out);
+            while (size > 0)
+            {
+                const uint64_t sector = offset / kSector;
+                const uint32_t within = static_cast<uint32_t>(offset % kSector);
+                const uint64_t pos = (sector + m_firstFrame) * m_frameBytes + m_dataOffset + within;
+                const uint64_t hunk = pos / m_hunkBytes;
+                const uint32_t inHunk = static_cast<uint32_t>(pos % m_hunkBytes);
+                if (hunk >= m_totalHunks)
+                    return false;
+                if (hunk != m_hunkIndex)
+                {
+                    if (chd_read(m_chd, static_cast<uint32_t>(hunk), m_hunk.data()) != CHDERR_NONE)
+                        return false;
+                    m_hunkIndex = hunk;
+                }
+                const size_t n = std::min<size_t>({size, static_cast<size_t>(kSector - within), static_cast<size_t>(m_hunkBytes - inHunk)});
+                std::memcpy(dst, m_hunk.data() + inHunk, n);
+                dst += n;
+                offset += n;
+                size -= n;
+            }
+            return true;
+        }
+
+    private:
+        FILE *m_file = nullptr;
+        chd_file *m_chd = nullptr;
+        std::vector<uint8_t> m_hunk;
+        uint64_t m_hunkIndex = ~0ull;
+        uint32_t m_hunkBytes = 0, m_totalHunks = 0;
+        uint32_t m_frameBytes = 2048, m_dataOffset = 0, m_firstFrame = 0;
+    };
+
+    bool isoRead(DiscImage &iso, uint64_t offset, void *out, size_t size) { return iso.read(offset, out, size); }
 
     // One ISO 9660 directory and everything below it.
-    bool isoWalk(std::ifstream &iso, uint32_t lba, uint32_t size, const fs::path &rel, std::vector<IsoFile> &out, int depth)
+    bool isoWalk(DiscImage &iso, uint32_t lba, uint32_t size, const fs::path &rel, std::vector<IsoFile> &out, int depth)
     {
         if (depth > 16 || size == 0 || size > (16u << 20))
             return false;
@@ -2093,16 +2194,21 @@ namespace
         }
         if (game.empty())
         {
-            prepareSay("Choose your WWE Crush Hour disc image (.iso) to set the game up.");
+            prepareSay("Choose your WWE Crush Hour disc image (.iso or .chd) to set the game up.");
             return 2;
         }
 
         prepareProgress(0.0, "Reading your disc image");
-        std::ifstream iso(game, std::ios::binary);
-        uint8_t pvd[kSector];
-        if (!iso || !isoRead(iso, 16ull * kSector, pvd, kSector) || pvd[0] != 1 || std::memcmp(pvd + 1, "CD001", 5) != 0)
+        DiscImage iso;
+        if (const std::string why = iso.open(game); !why.empty())
         {
-            prepareSay("wrong-input game That isn't a PlayStation 2 disc image. Choose the .iso of your WWE Crush Hour disc.");
+            prepareSay("wrong-input game " + why);
+            return 2;
+        }
+        uint8_t pvd[kSector];
+        if (!isoRead(iso, 16ull * kSector, pvd, kSector) || pvd[0] != 1 || std::memcmp(pvd + 1, "CD001", 5) != 0)
+        {
+            prepareSay("wrong-input game That isn't a PlayStation 2 disc image. Choose the .iso or .chd of your WWE Crush Hour disc.");
             return 2;
         }
         std::vector<IsoFile> files;

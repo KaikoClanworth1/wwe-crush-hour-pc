@@ -445,6 +445,17 @@ if(PS2X_NATIVE_HOST)
         target_compile_definitions(ps2_runtime PRIVATE PS2X_HAS_SDL3=1)
     endif()
 
+    # CHD disc images for RecompLauncher's setup step (--prepare in host/win32_host.cpp): libchdr (BSD-3-Clause),
+    # static, with its own zstd, LZMA and miniz. Pinned to a commit so a build never changes underneath us.
+    set(BUILD_SHARED_LIBS OFF)
+    set(CHDR_WANT_TESTS OFF)
+    set(INSTALL_STATIC_LIBS OFF)
+    FetchContent_Declare(libchdr
+        GIT_REPOSITORY https://github.com/rtissera/libchdr.git
+        GIT_TAG 72db197125ab29f1ef3bec4066884ec0e10851c8)
+    FetchContent_MakeAvailable(libchdr)
+    target_link_libraries(ps2_runtime PRIVATE chdr-static)
+
     # Private so the (huge) recompiled runner target is not rebuilt when host code changes.
     target_compile_definitions(ps2_runtime PRIVATE PS2X_NATIVE_HOST=1 NOMINMAX WIN32_LEAN_AND_MEAN)
 else()

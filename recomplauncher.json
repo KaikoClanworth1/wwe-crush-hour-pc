@@ -6,10 +6,10 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your WWE Crush Hour disc for the PlayStation 2, USA release (SLUS-20385): a disc image (.iso)",
+      "label": "Your WWE Crush Hour disc for the PlayStation 2, USA release (SLUS-20385): a disc image (.iso or .chd)",
       "role": "game",
-      "formats": [{ "type": "file", "extensions": ["iso"] }],
-      "check": { "iso9660": "SLUS_203.85", "ids": ["SLUS-20385"] },
+      "formats": [{ "type": "file", "extensions": ["iso", "chd"] }],
+      "check": { "ids": ["SLUS-20385"] },
       "dumps": [{ "name": "USA", "size": 1314127872, "crc32": "11a834bc" }]
     }
   ],
