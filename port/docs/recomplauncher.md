@@ -41,6 +41,20 @@ Without it nothing changes. With it:
 
 The port has no update check or self-update.
 
+## Key bindings
+
+The settings page's Keyboard & Mouse setting (`bindings`) edits `[Controls]` in `ps2x_settings.ini`: up to three
+keys per PS2 button, joined with commas, the same format players write by hand. The defaults in the profile are
+the shipped file's. The game (`input::keyCode` in `ps2xRuntime/include/host/input_mapping.h`) reads the
+launcher's names as they are: `Return`, `Shift`, `Page Up`, `Numpad 0`, the browser key codes it writes for
+symbols (`BracketLeft`, `Minus` ...), and the mouse (`Mouse Left` / `Right` / `Middle` / `4` / `5`, `Wheel Up` /
+`Down`, a short press per notch). Names are matched ignoring case, spaces and dashes; an unknown one is logged
+(`[host] [Controls] ...`), never dropped without a word.
+
+While the keyboard or mouse was used last, the button prompts show the player's keys on key caps
+(`gs/key_caps.cpp`); touching the controller brings its prompts back. `PS2X_KEY_PROMPTS=1` / `0` forces them on
+or off (hidden test runs start with the controller's).
+
 ## Checking a change
 
 Validate `recomplauncher.json` against https://recomplauncher.com/schema/recomplauncher.json, and when the

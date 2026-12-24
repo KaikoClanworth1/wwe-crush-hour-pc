@@ -165,9 +165,20 @@ namespace ps2host
         // [Controls] keyboard bindings: keys per PS2 button, indexed by the button's bit (input::kButtonNames).
         std::array<std::vector<int>, 16> g_keyBindings;
         bool g_keyBindingsLoaded = false;
+        bool g_keys[256]{};
+        bool g_keyBound[256]{}; // a key or mouse button some PS2 button is bound to (or W / A / S / D)
+        // Button prompts for the keyboard (gs/key_caps.cpp): 1 while the keyboard and mouse were used last, 0 while a
+        // controller was; -1 until the first input poll decides. PS2X_KEY_PROMPTS=1 / 0 forces one or the other.
+        std::atomic<int> g_keyPrompts{-1};
+        // Mouse wheel notches still to press (up, down), as short presses with a gap between them.
+        int g_wheelPending[2]{};
+        double g_wheelHeldUntil[2]{}, g_wheelFreeAt[2]{};
 
         void loadKeyBindings(const char *iniPath)
         {
+            std::memset(g_keyBound, 0, sizeof(g_keyBound));
+            for (const int vk : {'W', 'A', 'S', 'D'})
+                g_keyBound[vk] = true;
             for (size_t bit = 0; bit < g_keyBindings.size(); ++bit)
             {
                 const char *button = input::kButtonNames[bit].name;
@@ -180,12 +191,51 @@ namespace ps2host
                     GetPrivateProfileStringA("Controls", button, fallback, value, sizeof(value), iniPath);
                 else
                     std::snprintf(value, sizeof(value), "%s", fallback);
-                g_keyBindings[bit] = input::parseKeyList(value);
+                std::vector<std::string> unknown;
+                g_keyBindings[bit] = input::parseKeyList(value, &unknown);
+                for (const std::string &u : unknown)
+                    std::fprintf(stderr, "[host] [Controls] %s: unknown key \"%s\" (ignored)\n", button, u.c_str());
+                for (const int vk : g_keyBindings[bit])
+                    if (vk > 0 && vk < 256)
+                        g_keyBound[vk] = true;
             }
             g_keyBindingsLoaded = true;
         }
+
+        // A key or mouse button went down or up (WM_KEYDOWN / WM_LBUTTONDOWN ...), under g_inputMutex. A bound one
+        // pressed switches the prompts to the keyboard's.
+        void setKey(int vk, bool down)
+        {
+            if (vk <= 0 || vk >= 256)
+                return;
+            if (down && !g_keys[vk] && g_keyBound[vk])
+                g_keyPrompts.store(1, std::memory_order_relaxed);
+            g_keys[vk] = down;
+        }
+
+        // Shift, Ctrl and Alt arrive as VK_SHIFT / VK_CONTROL / VK_MENU: also set the left or right one (bindings to
+        // RShift, LCtrl ...), and keep the plain one down while either side is.
+        void setModifierKey(WPARAM wp, LPARAM lp, bool down)
+        {
+            const UINT scan = (static_cast<UINT>(lp) >> 16) & 0xFFu;
+            const bool extended = (lp & (1 << 24)) != 0;
+            int left = 0, right = 0;
+            if (wp == VK_SHIFT)
+            {
+                left = VK_LSHIFT;
+                right = VK_RSHIFT;
+                const int side = static_cast<int>(MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX));
+                setKey(side == VK_RSHIFT ? VK_RSHIFT : VK_LSHIFT, down);
+            }
+            else
+            {
+                left = wp == VK_CONTROL ? VK_LCONTROL : VK_LMENU;
+                right = wp == VK_CONTROL ? VK_RCONTROL : VK_RMENU;
+                setKey(extended ? right : left, down);
+            }
+            setKey(static_cast<int>(wp), down || g_keys[left] || g_keys[right]);
+        }
         PadState g_pads[kMaxPads];
-        bool g_keys[256]{};
 
         LARGE_INTEGER g_qpcFreq{};
         LARGE_INTEGER g_qpcStart{};
@@ -361,7 +411,10 @@ float4 ps_main(VsOut i) : SV_Target
                 if (wp < 256)
                 {
                     std::lock_guard lock(g_inputMutex);
-                    g_keys[wp] = true;
+                    if (wp == VK_SHIFT || wp == VK_CONTROL || wp == VK_MENU)
+                        setModifierKey(wp, lp, true);
+                    else
+                        setKey(static_cast<int>(wp), true);
                 }
                 if (wp == VK_F3 && !(lp & (1 << 30)))
                     reports::openWindow();
@@ -379,13 +432,73 @@ float4 ps_main(VsOut i) : SV_Target
                 if (wp < 256)
                 {
                     std::lock_guard lock(g_inputMutex);
-                    g_keys[wp] = false;
+                    if (wp == VK_SHIFT || wp == VK_CONTROL || wp == VK_MENU)
+                        setModifierKey(wp, lp, false);
+                    else
+                        setKey(static_cast<int>(wp), false);
+                    // Alt or F10 bound to a button: releasing it must not open the window menu (which would take
+                    // the next key presses).
+                    if (msg == WM_SYSKEYUP && ((wp == VK_MENU && (g_keyBound[VK_MENU] || g_keyBound[VK_LMENU] ||
+                                                                   g_keyBound[VK_RMENU])) ||
+                                               (wp == VK_F10 && g_keyBound[VK_F10])))
+                        return 0;
                 }
                 break;
+            // Mouse buttons and the wheel, for [Controls] bindings to them ("Mouse Left", "Wheel Up" ...). The
+            // window keeps the mouse while a button is down, so a release outside it still arrives.
+            case WM_LBUTTONDOWN:
+            case WM_RBUTTONDOWN:
+            case WM_MBUTTONDOWN:
+            case WM_XBUTTONDOWN:
+            case WM_LBUTTONUP:
+            case WM_RBUTTONUP:
+            case WM_MBUTTONUP:
+            case WM_XBUTTONUP:
+            {
+                const bool down = msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN || msg == WM_XBUTTONDOWN;
+                const int vk = (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP)   ? VK_LBUTTON
+                               : (msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP) ? VK_RBUTTON
+                               : (msg == WM_MBUTTONDOWN || msg == WM_MBUTTONUP) ? VK_MBUTTON
+                               : (GET_XBUTTON_WPARAM(wp) == XBUTTON2)           ? VK_XBUTTON2
+                                                                                : VK_XBUTTON1;
+                {
+                    std::lock_guard lock(g_inputMutex);
+                    setKey(vk, down);
+                }
+                if (down)
+                    SetCapture(hwnd);
+                else if (!(wp & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2)))
+                    ReleaseCapture();
+                if (msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP)
+                    return TRUE;
+                break;
+            }
+            case WM_MOUSEWHEEL:
+            {
+                static int s_wheelRest = 0; // part of a notch (high-resolution wheels)
+                s_wheelRest += GET_WHEEL_DELTA_WPARAM(wp);
+                const int notches = s_wheelRest / WHEEL_DELTA;
+                s_wheelRest -= notches * WHEEL_DELTA;
+                if (notches != 0)
+                {
+                    std::lock_guard lock(g_inputMutex);
+                    const int dir = notches > 0 ? 0 : 1;
+                    g_wheelPending[dir] = std::min(4, g_wheelPending[dir] + std::abs(notches));
+                    if (g_keyBound[dir == 0 ? input::kVkWheelUp : input::kVkWheelDown])
+                        g_keyPrompts.store(1, std::memory_order_relaxed);
+                }
+                return 0;
+            }
+            case WM_CAPTURECHANGED:
             case WM_KILLFOCUS:
             {
                 std::lock_guard lock(g_inputMutex);
-                std::memset(g_keys, 0, sizeof(g_keys));
+                if (msg == WM_KILLFOCUS)
+                    std::memset(g_keys, 0, sizeof(g_keys));
+                else
+                    for (const int vk : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2})
+                        if (!(GetAsyncKeyState(vk) & 0x8000))
+                            g_keys[vk] = false;
                 break;
             }
             default:
@@ -1530,6 +1643,27 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
         static const bool s_noControllers = std::getenv("PS2X_BACKGROUND") != nullptr || std::getenv("PS2X_NO_XINPUT") != nullptr;
         if (!s_noControllers)
             input::poll(pads, nowSeconds());
+        {
+            // Keyboard or controller prompts: the controller once player 1's is plugged in or used, the keyboard
+            // when a bound key or mouse button is pressed (setKey). Hidden test runs start on the controller's.
+            static int s_forced = []()
+            {
+                const char *v = std::getenv("PS2X_KEY_PROMPTS");
+                return (v && *v) ? (*v != '0' ? 1 : 0) : -1;
+            }();
+            static bool s_wasConnected = false;
+            const PadState &p = pads[0];
+            const bool used = p.connected && (p.buttons != 0 || p.l2 > 40 || p.r2 > 40 || std::abs(p.lx - 128) > 64 ||
+                                              std::abs(p.ly - 128) > 64 || std::abs(p.rx - 128) > 64 ||
+                                              std::abs(p.ry - 128) > 64);
+            if (s_forced >= 0)
+                g_keyPrompts.store(s_forced, std::memory_order_relaxed);
+            else if (g_keyPrompts.load(std::memory_order_relaxed) < 0)
+                g_keyPrompts.store((p.connected || s_noControllers) ? 0 : 1, std::memory_order_relaxed);
+            else if (used || (p.connected && !s_wasConnected))
+                g_keyPrompts.store(0, std::memory_order_relaxed);
+            s_wasConnected = p.connected;
+        }
 
         if (!g_autoPress.empty())
         {
@@ -1553,6 +1687,25 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
             }
         }
         std::lock_guard lock(g_inputMutex);
+        // Wheel notches: each one a press of about 70 ms, then 50 ms up, so the game sees every one.
+        {
+            const double t = nowSeconds();
+            for (int dir = 0; dir < 2; ++dir)
+            {
+                const int vk = dir == 0 ? input::kVkWheelUp : input::kVkWheelDown;
+                if (g_keys[vk] && t >= g_wheelHeldUntil[dir])
+                {
+                    g_keys[vk] = false;
+                    g_wheelFreeAt[dir] = t + 0.05;
+                }
+                else if (!g_keys[vk] && g_wheelPending[dir] > 0 && t >= g_wheelFreeAt[dir])
+                {
+                    g_keys[vk] = true;
+                    g_wheelHeldUntil[dir] = t + 0.07;
+                    --g_wheelPending[dir];
+                }
+            }
+        }
         // Keyboard drives player 1 (merged with controller 1), with the [Controls] bindings.
         PadState &k = pads[0];
         for (size_t bit = 0; bit < g_keyBindings.size(); ++bit)
@@ -1610,6 +1763,16 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
             return false;
         std::lock_guard lock(g_inputMutex);
         return g_keys[vk];
+    }
+
+    // For the key cap prompts (gs/key_caps.cpp): whether the keyboard's are up, and the first key bound to a PS2
+    // button (its bit in input::kButtonNames; 0 when none is).
+    extern "C" int ps2x_keyboard_prompts() { return g_keyPrompts.load(std::memory_order_relaxed) == 1 ? 1 : 0; }
+    extern "C" int ps2x_button_key(int bit)
+    {
+        if (!g_keyBindingsLoaded || bit < 0 || bit >= static_cast<int>(g_keyBindings.size()) || g_keyBindings[bit].empty())
+            return 0;
+        return g_keyBindings[bit].front();
     }
 
     void setVibration(int index, uint8_t smallMotor, uint8_t largeMotor)

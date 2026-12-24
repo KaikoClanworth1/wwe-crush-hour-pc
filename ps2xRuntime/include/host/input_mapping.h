@@ -62,19 +62,33 @@ namespace ps2host::input
         {"Triangle", 1u << 12}, {"Circle", 1u << 13}, {"Cross", 1u << 14}, {"Square", 1u << 15},
     }};
 
-    // Keyboard keys by name, as Windows virtual-key codes (letters and digits are their ASCII codes).
+    // Keyboard keys and mouse buttons by name, as Windows virtual-key codes (letters and digits are their ASCII
+    // codes). Names are matched ignoring case, spaces, '-' and '_', so RecompLauncher's names ("Page Up",
+    // "Numpad 0", "Mouse Left", "BracketLeft": the browser's key codes) and the older ones ("PageUp",
+    // "Numpad0") are the same key. The mouse wheel has no virtual-key code: it gets two unassigned ones.
+    inline constexpr int kVkWheelUp = 0x0E, kVkWheelDown = 0x0F;
     struct KeyName
     {
         const char *name;
         int vk;
     };
-    inline constexpr std::array<KeyName, 28> kKeyNames{{
-        {"Up", 0x26}, {"Down", 0x28}, {"Left", 0x25}, {"Right", 0x27}, {"Space", 0x20}, {"Enter", 0x0D},
-        {"Return", 0x0D}, {"Backspace", 0x08}, {"Tab", 0x09}, {"Escape", 0x1B}, {"Shift", 0x10},
-        {"LShift", 0xA0}, {"RShift", 0xA1}, {"Ctrl", 0x11}, {"LCtrl", 0xA2}, {"RCtrl", 0xA3}, {"Alt", 0x12},
-        {"Insert", 0x2D}, {"Delete", 0x2E}, {"Home", 0x24}, {"End", 0x23}, {"PageUp", 0x21},
-        {"PageDown", 0x22}, {"Numpad0", 0x60}, {"Numpad1", 0x61}, {"Numpad2", 0x62}, {"Numpad3", 0x63},
-        {"Numpad5", 0x65},
+    inline constexpr std::array<KeyName, 78> kKeyNames{{
+        {"Up", 0x26}, {"Down", 0x28}, {"Left", 0x25}, {"Right", 0x27}, {"ArrowUp", 0x26}, {"ArrowDown", 0x28},
+        {"ArrowLeft", 0x25}, {"ArrowRight", 0x27}, {"Space", 0x20}, {"Spacebar", 0x20}, {"Enter", 0x0D},
+        {"Return", 0x0D}, {"NumpadEnter", 0x0D}, {"Backspace", 0x08}, {"Tab", 0x09}, {"Escape", 0x1B},
+        {"Esc", 0x1B}, {"Shift", 0x10}, {"LShift", 0xA0}, {"RShift", 0xA1}, {"ShiftLeft", 0xA0},
+        {"ShiftRight", 0xA1}, {"Ctrl", 0x11}, {"Control", 0x11}, {"LCtrl", 0xA2}, {"RCtrl", 0xA3},
+        {"ControlLeft", 0xA2}, {"ControlRight", 0xA3}, {"Alt", 0x12}, {"LAlt", 0xA4}, {"RAlt", 0xA5},
+        {"AltLeft", 0xA4}, {"AltRight", 0xA5}, {"CapsLock", 0x14}, {"Insert", 0x2D}, {"Ins", 0x2D},
+        {"Delete", 0x2E}, {"Del", 0x2E}, {"Home", 0x24}, {"End", 0x23}, {"PageUp", 0x21}, {"PgUp", 0x21},
+        {"PageDown", 0x22}, {"PgDn", 0x22}, {"NumpadMultiply", 0x6A}, {"NumpadAdd", 0x6B},
+        {"NumpadSubtract", 0x6D}, {"NumpadDecimal", 0x6E}, {"NumpadDivide", 0x6F}, {"NumLock", 0x90},
+        {"ScrollLock", 0x91}, {"Pause", 0x13}, {"PrintScreen", 0x2C}, {"ContextMenu", 0x5D},
+        {"Minus", 0xBD}, {"Equal", 0xBB}, {"BracketLeft", 0xDB}, {"BracketRight", 0xDD}, {"Backslash", 0xDC},
+        {"IntlBackslash", 0xE2}, {"Semicolon", 0xBA}, {"Quote", 0xDE}, {"Backquote", 0xC0}, {"Comma", 0xBC},
+        {"Period", 0xBE}, {"Slash", 0xBF}, {"MouseLeft", 0x01}, {"Mouse1", 0x01}, {"MouseRight", 0x02},
+        {"Mouse2", 0x02}, {"MouseMiddle", 0x04}, {"Mouse3", 0x04}, {"Mouse4", 0x05}, {"XButton1", 0x05},
+        {"Mouse5", 0x06}, {"XButton2", 0x06}, {"WheelUp", kVkWheelUp}, {"WheelDown", kVkWheelDown},
     }};
 
     inline bool equalsNoCase(std::string_view a, std::string_view b)
@@ -87,46 +101,132 @@ namespace ps2host::input
         return true;
     }
 
-    // "X", "Space", "F5", "Numpad2" ... to a virtual-key code; 0 if unknown.
+    // "X", "Space", "F5", "Numpad 2", "Mouse Left" ... to a virtual-key code; 0 if unknown.
     inline int keyCode(std::string_view name)
     {
-        while (!name.empty() && std::isspace(static_cast<unsigned char>(name.front())))
-            name.remove_prefix(1);
-        while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back())))
-            name.remove_suffix(1);
-        if (name.size() == 1)
+        std::string n; // lower case, without spaces, '-' and '_'
+        for (const char ch : name)
+            if (!std::isspace(static_cast<unsigned char>(ch)) && ch != '-' && ch != '_')
+                n.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+        if (n.empty())
+            return 0;
+        if (n.size() == 1)
         {
-            const char c = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+            const char c = static_cast<char>(std::toupper(static_cast<unsigned char>(n[0])));
             if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
                 return c;
         }
-        if (name.size() >= 2 && name.size() <= 3 && (name[0] == 'F' || name[0] == 'f'))
+        auto number = [&](size_t from, int lo, int hi)
         {
-            int n = 0;
-            for (size_t i = 1; i < name.size(); ++i)
+            if (from >= n.size() || n.size() - from > 2)
+                return -1;
+            int v = 0;
+            for (size_t i = from; i < n.size(); ++i)
             {
-                if (!std::isdigit(static_cast<unsigned char>(name[i])))
-                    return 0;
-                n = n * 10 + (name[i] - '0');
+                if (!std::isdigit(static_cast<unsigned char>(n[i])))
+                    return -1;
+                v = v * 10 + (n[i] - '0');
             }
-            return (n >= 1 && n <= 24) ? 0x70 + n - 1 : 0;
+            return (v >= lo && v <= hi) ? v : -1;
+        };
+        if (n[0] == 'f' && n.size() <= 3)
+        {
+            const int f = number(1, 1, 24);
+            return f > 0 ? 0x70 + f - 1 : 0;
         }
+        if (n.rfind("numpad", 0) == 0)
+            if (const int d = number(6, 0, 9); d >= 0)
+                return 0x60 + d;
         for (const KeyName &k : kKeyNames)
-            if (equalsNoCase(name, k.name))
+        {
+            std::string kn;
+            for (const char *p = k.name; *p; ++p)
+                kn.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(*p))));
+            if (n == kn)
                 return k.vk;
+        }
         return 0;
     }
 
-    // Keys bound to one PS2 button: "X, Space" -> {'X', VK_SPACE}. Unknown names are skipped.
-    inline std::vector<int> parseKeyList(std::string_view list)
+    inline bool isMouseKey(int vk) { return (vk >= 0x01 && vk <= 0x06 && vk != 0x03) || vk == kVkWheelUp || vk == kVkWheelDown; }
+
+    // The text on a key cap for a key (the button prompts drawn for keyboard players, gs/key_caps.cpp): a letter or
+    // digit itself, short upper-case names for the others. \x01..\x04 are arrows pointing left / right / up / down.
+    inline std::string keyLabel(int vk)
+    {
+        if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9'))
+            return std::string(1, static_cast<char>(vk));
+        if (vk >= 0x70 && vk <= 0x87)
+            return "F" + std::to_string(vk - 0x70 + 1);
+        if (vk >= 0x60 && vk <= 0x69)
+            return "NUM" + std::string(1, static_cast<char>('0' + vk - 0x60));
+        switch (vk)
+        {
+        case 0x25: return "\x01";
+        case 0x27: return "\x02";
+        case 0x26: return "\x03";
+        case 0x28: return "\x04";
+        case 0x20: return "SPACE";
+        case 0x0D: return "ENTER";
+        case 0x08: return "BACK";
+        case 0x09: return "TAB";
+        case 0x1B: return "ESC";
+        case 0x10: case 0xA0: case 0xA1: return "SHIFT";
+        case 0x11: case 0xA2: case 0xA3: return "CTRL";
+        case 0x12: case 0xA4: case 0xA5: return "ALT";
+        case 0x14: return "CAPS";
+        case 0x2D: return "INS";
+        case 0x2E: return "DEL";
+        case 0x24: return "HOME";
+        case 0x23: return "END";
+        case 0x21: return "PGUP";
+        case 0x22: return "PGDN";
+        case 0x6A: return "*";
+        case 0x6B: return "+";
+        case 0x6D: return "-";
+        case 0x6E: return ".";
+        case 0x6F: return "/";
+        case 0x90: return "NUM";
+        case 0x91: return "SCRL";
+        case 0x13: return "PAUSE";
+        case 0x2C: return "PRTSC";
+        case 0x5D: return "MENU";
+        case 0xBD: return "-";
+        case 0xBB: return "=";
+        case 0xDB: return "[";
+        case 0xDD: return "]";
+        case 0xDC: case 0xE2: return "\\";
+        case 0xBA: return ";";
+        case 0xDE: return "'";
+        case 0xC0: return "`";
+        case 0xBC: return ",";
+        case 0xBE: return ".";
+        case 0xBF: return "/";
+        case 0x01: return "LMB";
+        case 0x02: return "RMB";
+        case 0x04: return "MMB";
+        case 0x05: return "MB4";
+        case 0x06: return "MB5";
+        case kVkWheelUp: return "WH\x03";
+        case kVkWheelDown: return "WH\x04";
+        default: return vk ? "?" : "-";
+        }
+    }
+
+    // Keys bound to one PS2 button: "X, Space" -> {'X', VK_SPACE}. Unknown names are skipped (and listed in
+    // *unknown, for the log).
+    inline std::vector<int> parseKeyList(std::string_view list, std::vector<std::string> *unknown = nullptr)
     {
         std::vector<int> keys;
         while (!list.empty())
         {
             const size_t comma = list.find(',');
-            const int vk = keyCode(list.substr(0, comma));
+            const std::string_view name = list.substr(0, comma);
+            const int vk = keyCode(name);
             if (vk != 0)
                 keys.push_back(vk);
+            else if (unknown && name.find_first_not_of(" \t") != std::string_view::npos)
+                unknown->emplace_back(name);
             if (comma == std::string_view::npos)
                 break;
             list.remove_prefix(comma + 1);

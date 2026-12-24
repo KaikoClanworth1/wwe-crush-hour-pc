@@ -45,6 +45,7 @@ extern thread_local GifPathId g_gifCurrentPath;
 #include <unordered_map>
 #include <vector>
 namespace ps2host { uint64_t d3dStateEpoch(); } // win32_host.cpp: bumped when the host draws
+#include "key_caps.h"
 #include "runtime/native_rw.h"
 
 using Microsoft::WRL::ComPtr;
@@ -1493,7 +1494,8 @@ struct GSD3D11Backend::Impl
         if (tw == 512u && th == 512u)
             key ^= 0x4D6F644D656E75ull * static_cast<uint64_t>(2 + ps2x_modmenu_button_state()); // the M plank's variant
         else if (tw == 512u && th == 256u)
-            key ^= 0x4C6164646572ull * static_cast<uint64_t>(2 + ps2x_ladder_tile_state()); // the ladder arena's tile
+            key ^= 0x4C6164646572ull * static_cast<uint64_t>(2 + ps2x_ladder_tile_state()) ^ // the ladder arena's tile
+                   0x4B6579436170ull * static_cast<uint64_t>(1 + ps2gs::keycaps::state());   // key cap prompts
         RasterTex &rt = rasterTex[raster];
         const bool verify = rasterTexMode() == 2;
         if (rt.srv && rt.key == key && !(verify && !rt.verified))
@@ -1699,7 +1701,8 @@ struct GSD3D11Backend::Impl
         if (tw == 512u && th == 512u)
             key ^= 0x4D6F644D656E75ull * static_cast<uint64_t>(2 + ps2x_modmenu_button_state()); // the M plank's variant
         else if (tw == 512u && th == 256u)
-            key ^= 0x4C6164646572ull * static_cast<uint64_t>(2 + ps2x_ladder_tile_state()); // the ladder arena's tile
+            key ^= 0x4C6164646572ull * static_cast<uint64_t>(2 + ps2x_ladder_tile_state()) ^ // the ladder arena's tile
+                   0x4B6579436170ull * static_cast<uint64_t>(1 + ps2gs::keycaps::state());   // key cap prompts
         if (isIndexed(t.psm))
         {
             const uint32_t k3[] = {t.cpsm, t.csa, t.csm};
@@ -2399,7 +2402,8 @@ struct GSD3D11Backend::Impl
     // Texture patches applied to decoded textures before the upload, a texture identified by a hash of a fixed
     // region (512x256: rows 122..159, columns 72..219; 512x512: rows 403..471, columns 112..391).
     //  - Xbox button prompts (PS2X_XBOX_ICONS=0: the PS2 ones): the menu font (prompt glyphs) and the Controller
-    //    Options panel get the Xbox 360 glyphs of WWE SmackDown vs Raw 2011 (port/tools/make_xbox_icons.py).
+    //    Options panel get the Xbox 360 glyphs of WWE SmackDown vs Raw 2011 (port/tools/make_xbox_icons.py); while
+    //    the keyboard is in use, key caps with the player's keys (key_caps.cpp).
     //  - The mod menu's "m" plank on the main menu sign, right of "options", normal or highlighted
     //    (port/tools/make_mod_button.py, mod_menu.cpp; PS2X_MODMENU=0: none).
     //  - The restored ladder arena's tile in the arena chooser, over the Survivor Series tile while the chooser shows
@@ -2427,12 +2431,14 @@ struct GSD3D11Backend::Impl
         bool known = false;
         if (!tall)
         {
+            // Keyboard players get key caps instead (key_caps.cpp).
+            const bool keyCaps = ps2gs::keycaps::apply(h, pixels.data());
             for (const XboxIconPatch &p : kXboxIconPatches)
             {
                 if (p.texture != h)
                     continue;
                 known = true;
-                if (s_icons)
+                if (s_icons && !keyCaps)
                     for (uint32_t y = 0; y < p.h; ++y)
                         std::memcpy(&pixels[(p.y + y) * 512u + p.x], p.texels + y * p.w, p.w * 4u);
             }

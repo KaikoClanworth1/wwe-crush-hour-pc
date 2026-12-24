@@ -109,6 +109,29 @@ void register_pad_input_tests()
             t.IsTrue(parseKeyList("").empty(), "an empty binding binds nothing");
         });
 
+        tc.Run("RecompLauncher's key and mouse names parse", [](TestCase &t)
+               {
+            using ps2host::input::keyCode;
+            using ps2host::input::keyLabel;
+            using ps2host::input::parseKeyList;
+            t.Equals(keyCode("Return"), 0x0D, "Return is Enter");
+            t.Equals(keyCode("Page Up"), keyCode("PageUp"), "spaces in names don't matter");
+            t.Equals(keyCode("Numpad 7"), 0x67, "the launcher's numpad digits");
+            t.Equals(keyCode("BracketLeft"), 0xDB, "browser key codes for symbols");
+            t.Equals(keyCode("Caps Lock"), 0x14, "Caps Lock");
+            t.Equals(keyCode("Mouse Left"), 0x01, "left mouse button");
+            t.Equals(keyCode("Mouse 5"), 0x06, "fifth mouse button");
+            t.Equals(keyCode("Wheel Up"), ps2host::input::kVkWheelUp, "wheel up");
+            t.Equals(keyCode("F13"), 0x7C, "function keys past F12");
+            t.Equals(keyCode("F25"), 0, "no F25");
+            std::vector<std::string> unknown;
+            const std::vector<int> keys = parseKeyList("Mouse Right,Wheel Down, Blah", &unknown);
+            t.Equals(keys.size(), static_cast<size_t>(2u), "mouse names in a list");
+            t.Equals(unknown.size(), static_cast<size_t>(1u), "an unknown name is reported");
+            t.IsTrue(keyLabel('Q') == "Q" && keyLabel(0x20) == "SPACE" && keyLabel(0x01) == "LMB" && keyLabel(0) == "-",
+                     "key cap labels");
+        });
+
         tc.Run("scePadRead uses override state", [](TestCase &t)
                {
             std::vector<uint8_t> rdram(PS2_RAM_SIZE, 0);

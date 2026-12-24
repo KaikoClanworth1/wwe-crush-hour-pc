@@ -419,6 +419,9 @@ add_library(ps2_runtime STATIC
 if(PS2X_NATIVE_HOST)
     target_sources(ps2_runtime PRIVATE src/lib/host/win32_host.cpp src/lib/host/gamepad_input.cpp src/lib/host/mod_menu.cpp src/lib/host/split_windows.cpp src/lib/host/reports.cpp src/lib/gs/gs_d3d11_backend.cpp src/lib/gs/texture_pack.cpp src/lib/audio/native_seng.cpp)
 
+    # Key cap button prompts for keyboard players (gs/key_caps.h).
+    target_sources(ps2_runtime PRIVATE src/lib/gs/key_caps.cpp)
+
     # Game controllers through SDL3 (DualSense / DualShock 4, Switch, Steam Deck, generic HID; hot-plug). Only
     # the joystick / gamepad / haptic parts are built; without it the host reads XInput pads.
     option(PS2X_USE_SDL3 "Read game controllers through SDL3 (else XInput only)" ON)

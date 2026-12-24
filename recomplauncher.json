@@ -134,6 +134,49 @@
       "defaults": { "Display/SplitWindows": "1" }
     },
     {
+      "id": "keys", "label": "Keyboard & Mouse", "group": "Controls",
+      "help": "Up to three keys or mouse buttons for each PlayStation 2 button; W A S D is the left stick. Controllers need no setup.",
+      "bindings": {
+        "separator": ",", "max": 3,
+        "actions": [
+          { "label": "Up", "key": "Controls/Up" },
+          { "label": "Down", "key": "Controls/Down" },
+          { "label": "Left", "key": "Controls/Left" },
+          { "label": "Right", "key": "Controls/Right" },
+          { "label": "Cross (gas)", "key": "Controls/Cross" },
+          { "label": "Circle (turbo)", "key": "Controls/Circle" },
+          { "label": "Square (reverse / brake)", "key": "Controls/Square" },
+          { "label": "Triangle (special attack)", "key": "Controls/Triangle" },
+          { "label": "L1 (power slide)", "key": "Controls/L1" },
+          { "label": "R1 (major weapon)", "key": "Controls/R1" },
+          { "label": "L2 (cycle weapon)", "key": "Controls/L2" },
+          { "label": "R2 (foreign object)", "key": "Controls/R2" },
+          { "label": "Start (pause)", "key": "Controls/Start" },
+          { "label": "Select (camera)", "key": "Controls/Select" },
+          { "label": "L3", "key": "Controls/L3" },
+          { "label": "R3 (turbo)", "key": "Controls/R3" }
+        ]
+      },
+      "defaults": {
+        "Controls/Up": "Up",
+        "Controls/Down": "Down",
+        "Controls/Left": "Left",
+        "Controls/Right": "Right",
+        "Controls/Cross": "X, Space",
+        "Controls/Circle": "C, Backspace",
+        "Controls/Square": "Z",
+        "Controls/Triangle": "V",
+        "Controls/L1": "Q",
+        "Controls/R1": "E",
+        "Controls/L2": "1",
+        "Controls/R2": "3",
+        "Controls/Start": "Enter",
+        "Controls/Select": "RShift, Tab",
+        "Controls/L3": "",
+        "Controls/R3": ""
+      }
+    },
+    {
       "id": "master", "label": "Volume", "group": "Sound",
       "slider": { "key": "Audio/MasterVolume", "min": 0, "max": 100, "step": 5, "format": "%.0f" },
       "defaults": { "Audio/MasterVolume": "100" }
