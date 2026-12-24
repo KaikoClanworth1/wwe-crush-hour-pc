@@ -1,0 +1,182 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "WWE Crush Hour PC",
+  "repo": "KaikoClanworth1/wwe-crush-hour-pc",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your WWE Crush Hour disc for the PlayStation 2, USA release (SLUS-20385): a disc image (.iso)",
+      "role": "game",
+      "formats": [{ "type": "file", "extensions": ["iso"] }],
+      "check": { "iso9660": "SLUS_203.85", "ids": ["SLUS-20385"] },
+      "dumps": [{ "name": "USA", "size": 1314127872, "crc32": "11a834bc" }]
+    }
+  ],
+  "prepare": {
+    "program": ["WWECrushHour.exe"],
+    "args": ["--prepare", "--to", "{data}/GameFiles", "--game={input:game}"],
+    "label": "Copying the game's files from your disc image (about 1.1 GB)",
+    "done": ["{data}/GameFiles/.recomp-prepared", "{data}/GameFiles/SLUS_203.85"],
+    "keeps_copy": true
+  },
+  "start": {
+    "program": ["WWECrushHour.exe"],
+    "args": ["{data}/GameFiles/SLUS_203.85"]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/ps2x_settings.ini" }],
+      "new": {
+        "Display/Width": "1920",
+        "Display/Height": "1080",
+        "Display/Fullscreen": "0",
+        "Display/VSync": "1",
+        "Display/TargetFPS": "60",
+        "Display/KeepAspect": "1",
+        "Display/Widescreen": "1",
+        "Display/SplitWindows": "1",
+        "Display/ShowFPS": "1",
+        "Display/InternalScale": "0",
+        "Display/TextureFiltering": "16",
+        "Audio/MasterVolume": "100",
+        "Audio/EffectsVolume": "100",
+        "Audio/CommentaryVolume": "100",
+        "Audio/MovieVolume": "100"
+      }
+    }
+  ],
+  "settings": [
+    {
+      "id": "fullscreen", "label": "Window Mode", "group": "Picture",
+      "help": "Full screen fills the monitor at its own resolution. Alt+Enter switches in the game.",
+      "choices": [
+        { "label": "Window", "set": { "Display/Fullscreen": "0" } },
+        { "label": "Full screen", "set": { "Display/Fullscreen": "1" } }
+      ],
+      "defaults": { "Display/Fullscreen": "0" }
+    },
+    {
+      "id": "widescreen", "label": "Picture Shape", "group": "Picture",
+      "help": "Widescreen shows more of the arena at the sides, with nothing stretched. Movies stay 4:3.",
+      "choices": [
+        { "label": "Widescreen (16:9)", "set": { "Display/Widescreen": "1" } },
+        { "label": "Original (4:3)", "set": { "Display/Widescreen": "0" } }
+      ],
+      "defaults": { "Display/Widescreen": "0" }
+    },
+    {
+      "id": "scale", "label": "Sharpness", "group": "Picture",
+      "help": "How many times the PlayStation 2's resolution the game is drawn at. Automatic follows your screen.",
+      "choices": [
+        { "label": "Automatic", "set": { "Display/InternalScale": "0" } },
+        { "label": "Original (1x)", "set": { "Display/InternalScale": "1" } },
+        { "label": "2x", "set": { "Display/InternalScale": "2" } },
+        { "label": "3x (1080p)", "set": { "Display/InternalScale": "3" } },
+        { "label": "4x (1440p)", "set": { "Display/InternalScale": "4" } },
+        { "label": "6x (4K)", "set": { "Display/InternalScale": "6" } }
+      ],
+      "defaults": { "Display/InternalScale": "0" }
+    },
+    {
+      "id": "filtering", "label": "Texture Filtering", "group": "Picture",
+      "help": "Keeps floors and walls sharp in the distance. Off looks like the PlayStation 2.",
+      "choices": [
+        { "label": "Off", "set": { "Display/TextureFiltering": "0" } },
+        { "label": "Mipmaps", "set": { "Display/TextureFiltering": "1" } },
+        { "label": "4x", "set": { "Display/TextureFiltering": "4" } },
+        { "label": "8x", "set": { "Display/TextureFiltering": "8" } },
+        { "label": "16x", "set": { "Display/TextureFiltering": "16" } }
+      ],
+      "defaults": { "Display/TextureFiltering": "16" }
+    },
+    {
+      "id": "fps", "label": "Frame Rate", "group": "Picture",
+      "help": "60 is smooth and the default; 30 is the original pacing. Higher rates are for fast monitors.",
+      "choices": [
+        { "label": "30 (original)", "set": { "Display/TargetFPS": "30" } },
+        { "label": "60", "set": { "Display/TargetFPS": "60" } },
+        { "label": "120", "set": { "Display/TargetFPS": "120" } },
+        { "label": "144", "set": { "Display/TargetFPS": "144" } },
+        { "label": "165", "set": { "Display/TargetFPS": "165" } },
+        { "label": "240", "set": { "Display/TargetFPS": "240" } },
+        { "label": "The monitor's rate", "set": { "Display/TargetFPS": "0" } }
+      ],
+      "defaults": { "Display/TargetFPS": "60" }
+    },
+    {
+      "id": "vsync", "label": "V-Sync", "group": "Picture",
+      "help": "Stops tearing. Turn it off on a G-Sync or FreeSync monitor.",
+      "choices": [
+        { "label": "On", "set": { "Display/VSync": "1" } },
+        { "label": "Off", "set": { "Display/VSync": "0" } }
+      ],
+      "defaults": { "Display/VSync": "1" }
+    },
+    {
+      "id": "showfps", "label": "Frame Rate Counter", "group": "Picture",
+      "help": "The counter in the top-left corner. F1 shows or hides it in the game.",
+      "choices": [
+        { "label": "Shown", "set": { "Display/ShowFPS": "1" } },
+        { "label": "Hidden", "set": { "Display/ShowFPS": "0" } }
+      ],
+      "defaults": { "Display/ShowFPS": "1" }
+    },
+    {
+      "id": "splitwindows", "label": "Two Players", "group": "Multiplayer",
+      "help": "Each player in a window of their own (full screen on a second monitor), or the original split screen.",
+      "choices": [
+        { "label": "A window each", "set": { "Display/SplitWindows": "1" } },
+        { "label": "Split screen", "set": { "Display/SplitWindows": "0" } }
+      ],
+      "defaults": { "Display/SplitWindows": "1" }
+    },
+    {
+      "id": "master", "label": "Volume", "group": "Sound",
+      "slider": { "key": "Audio/MasterVolume", "min": 0, "max": 100, "step": 5, "format": "%.0f" },
+      "defaults": { "Audio/MasterVolume": "100" }
+    },
+    {
+      "id": "effects", "label": "Sound Effects", "group": "Sound",
+      "slider": { "key": "Audio/EffectsVolume", "min": 0, "max": 100, "step": 5, "format": "%.0f" },
+      "defaults": { "Audio/EffectsVolume": "100" }
+    },
+    {
+      "id": "commentary", "label": "Commentary", "group": "Sound",
+      "slider": { "key": "Audio/CommentaryVolume", "min": 0, "max": 100, "step": 5, "format": "%.0f" },
+      "defaults": { "Audio/CommentaryVolume": "100" }
+    },
+    {
+      "id": "movies", "label": "Movies", "group": "Sound",
+      "help": "The intro and the entrance movies.",
+      "slider": { "key": "Audio/MovieVolume", "min": 0, "max": 100, "step": 5, "format": "%.0f" },
+      "defaults": { "Audio/MovieVolume": "100" }
+    }
+  ],
+  "saves": ["{data}/mc0", "{data}/mc1", "{data}/ps2x_settings.ini", "{data}/reports"],
+  "folders": {
+    "game": [{ "path": "{data}/GameFiles" }],
+    "saves": [{ "path": "{data}/mc0" }],
+    "logs": [{ "path": "{data}/logs" }],
+    "mods": [{ "path": "{data}/Mods" }],
+    "textures": [{ "path": "{data}/Textures" }]
+  },
+  "actions": [
+    { "id": "mods", "label": "Open Mods Folder", "help": "PCSX2 cheat files (.pnach) for the mod menu (F2 in the game).", "open": "mods" },
+    { "id": "textures", "label": "Texture Packs", "help": "PNG or DDS files named after the game's textures replace them.", "open": "textures" },
+    { "id": "saves", "label": "Saves", "help": "Your saved seasons and unlocks.", "open": "saves" }
+  ],
+  "looks": {
+    "graphics": "d3d11"
+  },
+  "system": {
+    "windows": { "version": "10", "graphics": { "d3d11": "11_0" } },
+    "minimum": {
+      "os": "Windows 10 or Windows 11, 64-bit",
+      "gpu": "A graphics card with DirectX 11",
+      "storage": "About 1.5 GB of free space"
+    }
+  }
+}
