@@ -18,7 +18,7 @@
 </p>
 
 > [!IMPORTANT]
-> **There is no game in this repository.** You need your **own copy** of *WWE Crush Hour* for the PlayStation 2, the **American (USA)** release, `SLUS-20385`, as a disc or a disc image (`.iso`). The installer copies the game from it.
+> **There is no game in this repository.** You need your **own copy** of *WWE Crush Hour* for the PlayStation 2, the **American (USA)** release, `SLUS-20385`, as a disc or a disc image (`.iso` or `.chd`). The setup copies the game from it.
 
 > [!TIP]
 > **[Download the latest version](../../releases)**. This is an early alpha: expect faults, and please report them.
@@ -46,10 +46,14 @@ All pictures are of this port running, taken by the game itself in test runs of 
 
 ---
 
-## Install in 3 steps
+## The easy way: RecompLauncher
+
+**[Get it on RecompLauncher](https://recomplauncher.com/game/wwe-crush-hour-pc)**. The launcher downloads the port, asks once for your `.iso` or `.chd`, sets the game up and keeps it updated. Then you press **Play**. Settings, key bindings, saves and Recomp Achievements are all on the launcher's page.
+
+## Or install by hand in 3 steps
 
 1. **[Download](../../releases) and unzip.** Put the folder anywhere you like.
-2. **Open `Install WWE Crush Hour.bat`** and pick your own disc image. To use a real disc, or a folder with the disc's files, press Cancel and pick that instead.
+2. **Open `Install WWE Crush Hour.bat`** and pick your own disc image (`.iso` or `.chd`). To use a real disc, or a folder with the disc's files, press Cancel and pick that instead.
 3. **Open `Play WWE Crush Hour.bat`.**
 
 Your disc image is only read, never changed. The installer checks that it is the right release of the game, then copies about 1.1 GB into the `GameFiles` folder.
@@ -67,27 +71,19 @@ On the first start, the memory card screen waits for a button: press **A** (or *
 
 ## What works today
 
-In the version you can download now, **alpha 0.0.1**:
+In the version you can download now, **alpha 0.0.2**:
 
 - ✅ **The game starts and plays**: movies, menus, Exhibition, New Season and two-player matches.
-- ✅ **60 fps** in menus and matches. You can go back to the original 30.
-- ✅ **Sharp picture**: up to 4K, drawn through Direct3D 11 from the game's own models and textures.
+- ✅ **60 fps** in menus and matches, or **120, 144, 165 and 240 fps** on fast screens. You can go back to the original 30.
+- ✅ **Sharp picture**: up to 4K, drawn through Direct3D 11 from the game's own models and textures, with cleaner textures in the distance and support for texture packs.
 - ✅ **True widescreen**: you see more of the arena at the sides, and nothing is stretched. Movies and loading screens keep their 4:3 shape.
-- ✅ **Two players** in split screen. The game itself has room for two controllers, so two is the most.
-- ✅ **Xbox controllers**, with Xbox button pictures in the game, or the keyboard.
-- ✅ **A mod menu in the game**: turn the game's own cheats (Unlimited Turbo, Power Hungry, Unlock Everything) on and off while you play, or add PCSX2 cheat files (`.pnach`).
-- ✅ **Faarooq**: his finished car was left unused on the disc. Turn him on in the mod menu and pick Bradshaw to drive it. This is experimental.
-
-**Coming in the next version.** Already built, but not in the download yet:
-
-- 🔧 **Each player in their own window**, so two players can use two screens instead of sharing one.
-- 🔧 **PlayStation, Switch and other controllers**, and keyboard keys you can change.
-- 🔧 **Settings inside the game**: volumes, full screen, frame rate and more, on a second page of the mod menu.
-- 🔧 **High refresh rates**: 120, 144, 165 and 240 fps, or whatever your screen runs at.
-- 🔧 **Cleaner textures** in the distance, and support for texture packs.
-- 🔧 **Faarooq in his own place** on the superstar select screen, next to Bradshaw instead of replacing him. His car and portrait there are still being worked on.
-- 🔧 **Report a problem from the game** with **F3**, and read the answer there.
-- 🔧 **Saves in your Saved Games folder**, with the previous save kept if something goes wrong while saving.
+- ✅ **Two players**, in split screen or **each in their own window**, so two players can use two screens. The game itself has room for two controllers, so two is the most.
+- ✅ **Xbox, PlayStation, Switch and other controllers**, with matching button pictures in the game, or the keyboard with keys you can change.
+- ✅ **RecompLauncher**: one-click setup from your `.iso` or `.chd`, settings and key bindings on the launcher's page, and **Recomp Achievements**.
+- ✅ **A mod menu in the game**: turn the game's own cheats (Unlimited Turbo, Power Hungry, Unlock Everything) on and off while you play, or add PCSX2 cheat files (`.pnach`). Its second page has the **settings**: volumes, full screen, frame rate and more.
+- ✅ **Report a problem from the game** with **F3**, and read the answer there.
+- ✅ **Saves in your Saved Games folder**, with the previous save kept if something goes wrong while saving.
+- ✅ **Faarooq**: his finished car was left unused on the disc. Turn him on in the mod menu and he gets his own place on the superstar select screen. This is experimental: his portrait and figure there are still being worked on.
 
 **Not tested yet.** Most of this was checked in automated test runs on one PC. Still to be tried: a whole season from start to finish, a second PC, and a range of graphics cards.
 
@@ -113,15 +109,16 @@ Controllers work as on the PlayStation 2, with the buttons in the same places. T
 |---|---|
 | **F1** | Show or hide the frame rate |
 | **F2**, or **Back + RB** | Mod menu. On the main menu you can also press right on *options* to reach the **m** plank |
+| **F3** | Report a problem or suggest an idea |
 | **Alt+Enter** | Full screen / window |
 
-**Settings** are in `GameFiles\ps2x_settings.ini`: window size, full screen, frame rate, widescreen and sharpness. The `README.txt` in the download explains each one.
+**Settings** are in the mod menu (**LB** / **RB** to its SETTINGS page) and in `GameFiles\ps2x_settings.ini`: window size, full screen, frame rate, widescreen and sharpness. The `README.txt` in the download explains each one.
 
 ---
 
 ## Something wrong?
 
-Please open an [issue](../../issues/new). It helps to say:
+Press **F3** in the game and write what happened: the log of the run is sent along, and the answer shows up in the same window. You can also open an [issue](../../issues/new). It helps to say:
 
 1. What you were doing: the match type, arena and superstar.
 2. What happened, and whether it happens again.

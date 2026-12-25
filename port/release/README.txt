@@ -1,13 +1,30 @@
-﻿WWE Crush Hour - native PC port   alpha 0.0.1
+﻿WWE Crush Hour - native PC port   alpha 0.0.2
 =============================================
 
 This is an early alpha. It contains NO game files: you need your own copy of
-WWE Crush Hour for PlayStation 2 (USA, SLUS-20385) as an .iso image or disc.
+WWE Crush Hour for PlayStation 2 (USA, SLUS-20385) as an .iso or .chd image, or the disc.
 
-Install:  double-click "Install WWE Crush Hour.bat" and pick your .iso (or cancel and pick the
-          disc drive / a folder with the disc's files). The game data (about 1.1 GB) is copied
-          into the GameFiles folder. Windows 10/11 mounts the .iso by itself.
+Easiest:  RecompLauncher (https://recomplauncher.com/game/wwe-crush-hour-pc) installs, sets up and
+          starts the game for you: pick your .iso or .chd once, then press Play.
+Install:  or by hand: double-click "Install WWE Crush Hour.bat" and pick your .iso or .chd (or cancel
+          and pick the disc drive / a folder with the disc's files). The game data (about 1.1 GB) is
+          copied into the GameFiles folder.
 Play:     double-click "Play WWE Crush Hour.bat"
+
+New in alpha 0.0.2
+------------------
+- RecompLauncher support: one-click setup from your .iso or .chd, settings and key bindings on the
+  launcher's page, saves and logs in the launcher's data folder, Recomp Achievements support.
+- .chd disc images work (launcher and installer).
+- PlayStation button prompts when the launcher reports a PlayStation pad; keyboard key prompts.
+- SDL3 controllers (PlayStation, Switch and others), analog triggers, key bindings.
+- Two-player matches can play in two windows, one per player (mod menu SETTINGS, or SplitWindows=1).
+- Settings in game (mod menu, LB / RB to the SETTINGS page): window, frame rate up to 240, V-Sync,
+  texture filtering, volumes and more. High refresh rates and G-Sync / FreeSync.
+- Mipmaps, anisotropic filtering and texture replacement packs (GameFiles\Textures).
+- Saves in Saved Games\WWE Crush Hour (written safely: a crash mid-save keeps the last save).
+- Report a problem or suggest an idea from the game: F3.
+- Fixes: widescreen flicker between 4:3 and 16:9, missing split-screen particles.
 
 Status
 ------
