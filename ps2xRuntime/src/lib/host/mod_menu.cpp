@@ -1464,5 +1464,93 @@ namespace modmenu
         h = g_panel.h;
         return true;
     }
-}
 
+    // "By Kaiko Clanworth" in the main menu's bottom-right corner, as in the other ports: premultiplied BGRA, white
+    // italic with a dark outline. Only while the main menu is up and the mod menu is closed.
+    bool credit(uint32_t outH, const uint32_t *&px, uint32_t &w, uint32_t &h, bool &changed)
+    {
+        changed = false;
+        if (g_open.load() || !mainMenuShown())
+            return false;
+        static std::vector<uint32_t> s_px;
+        static uint32_t s_w = 0, s_h = 0, s_outH = 0;
+        if (outH != s_outH || s_px.empty())
+        {
+            s_outH = outH;
+            const float sc = std::clamp(static_cast<float>(outH) / 1080.0f, 0.5f, 4.0f);
+            const int fontPx = std::max(12, static_cast<int>(30.0f * sc + 0.5f));
+            const int ol = std::max(1, static_cast<int>(2.5f * sc + 0.5f)); // outline width
+            const std::wstring t = L"By Kaiko Clanworth";
+            HDC dc = CreateCompatibleDC(nullptr);
+            HFONT f = CreateFontW(-fontPx, 0, 0, 0, FW_BOLD, TRUE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
+                                  CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Arial");
+            HGDIOBJ of = SelectObject(dc, f);
+            SIZE ext{};
+            GetTextExtentPoint32W(dc, t.c_str(), static_cast<int>(t.size()), &ext);
+            const int W = ext.cx + fontPx / 3 + 2 * ol + 2, H = ext.cy + 2 * ol + 2;
+            BITMAPINFO bi{};
+            bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+            bi.bmiHeader.biWidth = W;
+            bi.bmiHeader.biHeight = -H;
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            bi.bmiHeader.biCompression = BI_RGB;
+            void *bits = nullptr;
+            HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+            if (!bmp || !bits)
+            {
+                SelectObject(dc, of);
+                DeleteObject(f);
+                DeleteDC(dc);
+                return false;
+            }
+            HGDIOBJ ob = SelectObject(dc, bmp);
+            std::memset(bits, 0, static_cast<size_t>(W) * H * 4u);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, RGB(255, 255, 255));
+            TextOutW(dc, ol + 1, ol + 1, t.c_str(), static_cast<int>(t.size()));
+            GdiFlush();
+            const uint32_t *src = static_cast<const uint32_t *>(bits);
+            std::vector<uint8_t> fillA(static_cast<size_t>(W) * H), lineA(fillA.size(), 0);
+            for (size_t i = 0; i < fillA.size(); ++i)
+                fillA[i] = static_cast<uint8_t>((src[i] >> 8) & 0xFFu); // the green channel is the coverage
+            for (int y = 0; y < H; ++y) // outline: the coverage grown by a disc of radius ol
+                for (int x = 0; x < W; ++x)
+                {
+                    uint8_t m = 0;
+                    for (int dy = -ol; dy <= ol && m < 255; ++dy)
+                        for (int dx = -ol; dx <= ol; ++dx)
+                        {
+                            const int sx = x + dx, sy = y + dy;
+                            if (dx * dx + dy * dy > ol * ol + ol || sx < 0 || sy < 0 || sx >= W || sy >= H)
+                                continue;
+                            m = std::max(m, fillA[static_cast<size_t>(sy) * W + sx]);
+                        }
+                    lineA[static_cast<size_t>(y) * W + x] = m;
+                }
+            s_px.assign(fillA.size(), 0u);
+            for (size_t i = 0; i < fillA.size(); ++i)
+            {
+                // Premultiplied: white fill over a near-black outline, the whole thing at 90%.
+                const float fa = fillA[i] / 255.0f, la = lineA[i] / 255.0f;
+                const float a = (fa + la * (1.0f - fa)) * 0.9f;
+                const float c = fa * 0.9f * 255.0f + la * (1.0f - fa) * 0.9f * 16.0f;
+                const uint32_t ci = static_cast<uint32_t>(std::min(255.0f, c + 0.5f));
+                const uint32_t ai = static_cast<uint32_t>(std::min(255.0f, a * 255.0f + 0.5f));
+                s_px[i] = (ai << 24) | (ci << 16) | (ci << 8) | ci;
+            }
+            SelectObject(dc, ob);
+            DeleteObject(bmp);
+            SelectObject(dc, of);
+            DeleteObject(f);
+            DeleteDC(dc);
+            s_w = static_cast<uint32_t>(W);
+            s_h = static_cast<uint32_t>(H);
+            changed = true;
+        }
+        px = s_px.data();
+        w = s_w;
+        h = s_h;
+        return true;
+    }
+}

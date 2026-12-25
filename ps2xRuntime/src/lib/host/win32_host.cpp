@@ -100,6 +100,7 @@ namespace modmenu // mod_menu.cpp
 {
     void filterInput(ps2host::PadState *pads, int count, bool hotkeyDown);
     bool panel(uint32_t outH, const uint32_t *&px, uint32_t &w, uint32_t &h, bool &changed);
+    bool credit(uint32_t outH, const uint32_t *&px, uint32_t &w, uint32_t &h, bool &changed);
 }
 
 namespace ps2host
@@ -818,13 +819,9 @@ float4 ps_main(VsOut i) : SV_Target
         ComPtr<ID3D11BlendState> g_premulBlend;
         uint32_t g_modW = 0, g_modH = 0;
 
-        void drawModMenu(float bw, float bh)
+        // The overlays' shader (a premultiplied-alpha copy) and blend state, made on first use.
+        bool ensureAlphaPs()
         {
-            const uint32_t *px = nullptr;
-            uint32_t w = 0, h = 0;
-            bool changed = false;
-            if (!modmenu::panel(static_cast<uint32_t>(bh), px, w, h, changed))
-                return;
             if (!g_alphaPs)
             {
                 static const char *kAlphaPs = R"(
@@ -834,7 +831,7 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
 )";
                 ComPtr<ID3DBlob> b;
                 if (!compileShader(kAlphaPs, "ps_main", "ps_5_0", b))
-                    return;
+                    return false;
                 g_device->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_alphaPs);
                 D3D11_BLEND_DESC bd{};
                 bd.RenderTarget[0].BlendEnable = TRUE;
@@ -847,6 +844,18 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
                 bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
                 g_device->CreateBlendState(&bd, &g_premulBlend);
             }
+            return g_alphaPs && g_premulBlend;
+        }
+
+        void drawModMenu(float bw, float bh)
+        {
+            const uint32_t *px = nullptr;
+            uint32_t w = 0, h = 0;
+            bool changed = false;
+            if (!modmenu::panel(static_cast<uint32_t>(bh), px, w, h, changed))
+                return;
+            if (!ensureAlphaPs())
+                return;
             if (!g_modTex || w != g_modW || h != g_modH)
             {
                 g_modTex.Reset();
@@ -882,6 +891,64 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
             g_ctx->OMSetBlendState(g_premulBlend.Get(), nullptr, 0xFFFFFFFFu);
             g_ctx->PSSetShader(g_alphaPs.Get(), nullptr, 0);
             ID3D11ShaderResourceView *srv = g_modSrv.Get();
+            g_ctx->PSSetShaderResources(0, 1, &srv);
+            ID3D11SamplerState *smp = g_pointSampler ? g_pointSampler.Get() : g_linearSampler.Get();
+            g_ctx->PSSetSamplers(0, 1, &smp);
+            g_ctx->Draw(3, 0);
+            ID3D11ShaderResourceView *nullSrv = nullptr;
+            g_ctx->PSSetShaderResources(0, 1, &nullSrv);
+            g_ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
+            g_ctx->PSSetShader(g_blitPs.Get(), nullptr, 0);
+        }
+
+        // The main menu's "By Kaiko Clanworth", in the picture's bottom-right corner (vx..vh: the picture's rectangle).
+        ComPtr<ID3D11Texture2D> g_creditTex;
+        ComPtr<ID3D11ShaderResourceView> g_creditSrv;
+        uint32_t g_creditW = 0, g_creditH = 0;
+
+        void drawCredit(float vx, float vy, float vw, float vh)
+        {
+            const uint32_t *px = nullptr;
+            uint32_t w = 0, h = 0;
+            bool changed = false;
+            if (!ensureAlphaPs() || !modmenu::credit(static_cast<uint32_t>(vh), px, w, h, changed))
+                return;
+            if (!g_creditTex || w != g_creditW || h != g_creditH)
+            {
+                g_creditTex.Reset();
+                g_creditSrv.Reset();
+                D3D11_TEXTURE2D_DESC td{};
+                td.Width = w;
+                td.Height = h;
+                td.MipLevels = 1;
+                td.ArraySize = 1;
+                td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+                td.SampleDesc.Count = 1;
+                td.Usage = D3D11_USAGE_DEFAULT;
+                td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                if (FAILED(g_device->CreateTexture2D(&td, nullptr, &g_creditTex)))
+                    return;
+                g_device->CreateShaderResourceView(g_creditTex.Get(), nullptr, &g_creditSrv);
+                g_creditW = w;
+                g_creditH = h;
+                changed = true;
+            }
+            if (changed)
+                g_ctx->UpdateSubresource(g_creditTex.Get(), 0, nullptr, px, w * 4u, 0);
+            const float margin = std::floor(vh * 0.03f);
+            D3D11_VIEWPORT vp{std::floor(vx + vw - static_cast<float>(w) - margin), std::floor(vy + vh - static_cast<float>(h) - margin),
+                              static_cast<float>(w), static_cast<float>(h), 0.0f, 1.0f};
+            g_ctx->RSSetViewports(1, &vp);
+            D3D11_MAPPED_SUBRESOURCE m{};
+            if (SUCCEEDED(g_ctx->Map(g_blitCb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m)))
+            {
+                const float rect[4] = {0.0f, 0.0f, 1.0f, 1.0f};
+                std::memcpy(m.pData, rect, sizeof(rect));
+                g_ctx->Unmap(g_blitCb.Get(), 0);
+            }
+            g_ctx->OMSetBlendState(g_premulBlend.Get(), nullptr, 0xFFFFFFFFu);
+            g_ctx->PSSetShader(g_alphaPs.Get(), nullptr, 0);
+            ID3D11ShaderResourceView *srv = g_creditSrv.Get();
             g_ctx->PSSetShaderResources(0, 1, &srv);
             ID3D11SamplerState *smp = g_pointSampler ? g_pointSampler.Get() : g_linearSampler.Get();
             g_ctx->PSSetSamplers(0, 1, &smp);
@@ -956,6 +1023,7 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
             if (which == 0)
             {
                 givePicture();
+                drawCredit((bw - vw) * 0.5f, (bh - vh) * 0.5f, vw, vh);
                 updateAndDrawFps(bh);
                 drawModMenu(bw, bh);
             }
