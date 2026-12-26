@@ -18,7 +18,7 @@ it; a changed list reaches players without a new release.
 | `win_mode_<type>` | The same, with the match's type: `gLevelInitData + 0x2E4` is a number of the game's `gLevelTypeLookupTable` (0x3F9AF0), -1 for an arena's own match. `default` (RAW, SmackDown, Iron Man, Survivor Series, Bottom Line), `deathmatch` (Free for All; 0), `hellinthecell` 1, `elimination` 2, `capture` 3, `rotation` 4, `ladder` 5, `collect` 6, `getandhold` 7, `livesdeathmatch` 8, `crowns` 9, `cagematch` 10, `tagteam` 11, `boss` 12, and `demolition` when the flag at + 0x2EC is set (Demolition Derby) |
 | `season_win` | A win while `s_SeasonMode` is set |
 | `win_2p` | A win with two human players |
-| `season_event` / `season_done` | `Season::CompleteThisEvent` / `Season::SeasonDone` |
+| `season_event` / `season_done` | `Season::CompleteThisEvent`; `season_done` when that event is the last one (progress reaches the event count). Not `Season::SeasonDone`: the season menu only asks it |
 
 Also: `rl_ach_save_loaded()` on `WWFOptions::Load` / `InitialLoad`; `rl_ach_casual("cheats")` once the game's cheat
 flags (`Player::muCheatFlags`, also set by the mod menu's cheats) or Unlock Everything are on; a "now playing" line

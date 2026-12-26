@@ -14,4 +14,18 @@ if new not in s:
     s = s.replace(old, new, 1)
     s = s.replace('#include "ps2_stubs.h"', '#include "ps2_stubs.h"\nextern "C" uint32_t ps2x_frame_vsync_threshold();', 1)
     open(p, 'w', encoding='utf-8', newline='').write(s)
+# The AI's moving-object paths (BrainMgr::AddMovingObject): one sample per game frame overflowed the 299-sample
+# record at 60 fps (Battle Royal trains -> the AI brains after it were overwritten). Before a sample is appended
+# (0x14d7f8), ps2x_movobj_sample() decides: append, end the path (as a completed loop does), or skip this frame.
+p = out('AddMovingObject__8BrainMgrFP15CollisionRegioniPA4_f_0x14d520.cpp')
+s = open(p, encoding='utf-8').read()
+hook = ('    { const int r = ps2x_movobj_sample(rdram, GPR_U32(ctx, 5)); // patch_60fps\n'
+        '      if (r == 1) WRITE8(GPR_U32(ctx, 5), (uint8_t)1);\n'
+        '      if (r != 0) { ctx->pc = 0x14D85Cu; goto label_14d85c; } }\n')
+if 'ps2x_movobj_sample' not in s:
+    anchor = 'label_14d7f8:\n'
+    assert s.count(anchor) == 1 and 'label_14d85c:' in s
+    s = s.replace(anchor, anchor + hook, 1)
+    s = s.replace('#include "ps2_stubs.h"', '#include "ps2_stubs.h"\nextern "C" int ps2x_movobj_sample(uint8_t *rdram, uint32_t flagAddr);', 1)
+    open(p, 'w', encoding='utf-8', newline='').write(s)
 print('ok')

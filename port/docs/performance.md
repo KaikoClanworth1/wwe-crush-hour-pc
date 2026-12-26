@@ -7,6 +7,13 @@
   interrupt) increments the counter. The original threshold is 2 (30 fps); `tools/patch_60fps.py` makes it come from
   `ps2x_frame_vsync_threshold()` (1 when `TargetFPS >= 60`). Game logic uses a real-time stopwatch and Havok steps
   with a variable dt, so the game keeps its speed.
+- Code that counts frames instead of time breaks at 60 fps. Found so far: the AI's moving-object paths
+  (`BrainMgr::AddMovingObject`, 0x14d520) add one sample per game frame to a 299-sample record until the object has
+  gone once round its loop. The Battle Royal trains need more than 299 frames per loop at 60 fps; the extra samples
+  overwrote the AI brains allocated after the `BrainMgr`, and the game stopped as the match started
+  (`Player::ProcessMessage` / `BrainMgr::Update` calling a brain whose vtable was gone; player reports 2026-12-26).
+  `ps2x_movobj_sample()` (ps2_runtime.cpp, hooked by `patch_60fps.py`) takes a sample at most every 29 ms and ends a
+  full record like a completed loop.
 - `rwDMAVSYNCHandler` (0x33cf90, RenderWare's VBLANK handler) flips the display (`sceGsPutDispEnv` -> DISPFB write ->
   `ps2GsThreadDeferFlip`) and kicks the next GIF chain. The flip is the EE/GS-worker back-pressure point (the EE runs
   at most one frame ahead).

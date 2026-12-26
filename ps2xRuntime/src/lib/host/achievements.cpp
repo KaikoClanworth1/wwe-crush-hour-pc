@@ -188,11 +188,27 @@ extern "C" void ps2x_ach_win(uint8_t *rdram, uint32_t referee, uint32_t player)
         event("win_2p");
 }
 
-// Season::CompleteThisEvent (done = 0) and Season::SeasonDone (done = 1).
-extern "C" void ps2x_ach_season(uint8_t *rdram, int done)
+// Season::CompleteThisEvent(this) entry. The function then moves the season's progress (the byte at
+// [this + 4] + 8) past the current event (this + 0xEC) and, if that reaches the event count (this + 0xF0),
+// marks the season finished. Season::SeasonDone is not hooked: it only asks "is the season over?" (the season
+// menu calls it each time it opens), so hooking it fired season_done in the middle of a season.
+extern "C" void ps2x_ach_season(uint8_t *rdram, uint32_t season)
 {
     g_rdram = rdram;
-    event(done ? "season_done" : "season_event");
+    event("season_event");
+    if (!season)
+        return;
+    const uint32_t data = rd32(season + 4u);
+    const int32_t current = static_cast<int32_t>(rd32(season + 0xECu));
+    const int32_t count = static_cast<int32_t>(rd32(season + 0xF0u));
+    if (!data || count <= 0)
+        return;
+    int32_t progress = rdram[(data + 8u) & 0x1FFFFFFu];
+    if (current >= progress)
+        progress = current + 1;
+    std::printf("[ach] season event %d of %d (progress %d)\n", current + 1, count, progress);
+    if (progress >= count)
+        event("season_done");
 }
 
 extern "C" void ps2x_ach_save_loaded()

@@ -1,8 +1,8 @@
 # Recomp Achievements hooks (ps2xRuntime/src/lib/host/achievements.cpp). Idempotent; runs after patch_modmenu.
 #  - Referee::Win(int) (0x226640) entry: ps2x_ach_win(rdram, this, player). Every match type's Win calls it
 #    (RefereeReturn's only goes through its own logic and is not used by any match on the disc).
-#  - Season::CompleteThisEvent (0x1cfcd0) and Season::SeasonDone (0x1cff40) entries: a season event / the
-#    whole season finished.
+#  - Season::CompleteThisEvent (0x1cfcd0) entry: a season event, and the whole season finished when it is the
+#    last one (worked out from the Season object; Season::SeasonDone is only a question the menus ask, not hooked).
 #  - WWFOptions::Load(bool) (0x1facd0) and WWFOptions::InitialLoad (0x1fa9c0) entries: a save is loaded.
 #  - ps2_wait_for_vsync (0x1771a0), after the mod menu's frame hook: ps2x_ach_frame(rdram), once per game frame.
 import glob
@@ -36,10 +36,8 @@ def patch(func, hook, decl, anchor=None):
 
 patch('Win__7RefereeFi', '    ps2x_ach_win(rdram, GPR_U32(ctx, 4), GPR_U32(ctx, 5));',
       'extern "C" void ps2x_ach_win(uint8_t *rdram, uint32_t referee, uint32_t player);\n')
-patch('CompleteThisEvent__6SeasonFv', '    ps2x_ach_season(rdram, 0);',
-      'extern "C" void ps2x_ach_season(uint8_t *rdram, int done);\n')
-patch('SeasonDone__6SeasonFv', '    ps2x_ach_season(rdram, 1);',
-      'extern "C" void ps2x_ach_season(uint8_t *rdram, int done);\n')
+patch('CompleteThisEvent__6SeasonFv', '    ps2x_ach_season(rdram, GPR_U32(ctx, 4));',
+      'extern "C" void ps2x_ach_season(uint8_t *rdram, uint32_t season);\n')
 patch('Load__10WWFOptionsFb', '    ps2x_ach_save_loaded();', 'extern "C" void ps2x_ach_save_loaded();\n')
 patch('InitialLoad__10WWFOptionsFv', '    ps2x_ach_save_loaded();', 'extern "C" void ps2x_ach_save_loaded();\n')
 patch('ps2_wait_for_vsync__Fv', '    ps2x_ach_frame(rdram);', 'extern "C" void ps2x_ach_frame(uint8_t *rdram);\n',

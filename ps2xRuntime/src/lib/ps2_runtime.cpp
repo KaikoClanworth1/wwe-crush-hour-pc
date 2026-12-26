@@ -2911,6 +2911,7 @@ void ps2RecordBranch(uint32_t source, uint32_t target, uint32_t ra, uint32_t sp)
     // addr lies inside [lo,hi) (e.g. a DMA write pointer that wanders into the stack).
     static uint32_t s_gwAddr = 0, s_gwLo = 0, s_gwHi = 0;
     static bool s_gwDone = false;
+    static int s_gwHits = 0; // re-armed when the word leaves the range: up to 4 reports
     static uint32_t s_gwPrev = 0, s_gwPrevSrc = 0, s_gwPrevTgt = 0;
     static const bool s_gwInit = []()
     {
@@ -2923,9 +2924,9 @@ void ps2RecordBranch(uint32_t source, uint32_t target, uint32_t ra, uint32_t sp)
     {
         uint32_t w;
         std::memcpy(&w, g_dbgRdram + (s_gwAddr & 0x1FFFFFCu), 4);
-        if (w >= s_gwLo && w < s_gwHi)
+        if (w >= s_gwLo && w < s_gwHi && !(s_gwPrev >= s_gwLo && s_gwPrev < s_gwHi && s_gwHits > 0))
         {
-            s_gwDone = true;
+            s_gwDone = ++s_gwHits >= 4;
             std::printf("[globalwatch] [0x%x]=0x%x (was 0x%x before %08x->%08x); this transfer %08x -> %08x (%s -> %s) ra=%08x sp=%08x\n",
                         s_gwAddr, w, s_gwPrev, s_gwPrevSrc, s_gwPrevTgt, source, target, guestSymbolName(source),
                         guestSymbolName(target), ra, sp);
@@ -3005,6 +3006,44 @@ extern "C" uint32_t ps2x_frame_vsync_threshold()
 #endif
     }();
     return s_threshold;
+}
+
+// The AI records the path of each moving object (BrainMgr::AddMovingObject, 0x14d520, tools/patch_60fps.py): one
+// sample per call, i.e. per game frame, until the object has gone once round its loop. A record (BrainMgr +
+// 0x3D1A0 + n * 0x5DE0: +4 "path complete" flag, +0x10 sample count, +0x20 samples of 0x50 bytes) holds 299
+// samples. The Battle Royal trains take more frames than that per loop at 60 fps, and the extra samples overwrote
+// the AI brains allocated after the BrainMgr: the game stopped when the match started (player reports
+// 2026-12-26). Samples are now taken at most every 29 ms (the PS2's 30 fps rate at any frame rate), and a full
+// record ends the path the way a completed loop does. Called before a sample is appended, flagAddr = the record's
+// flag: 0 = append it, 1 = end the path (the caller sets the flag), 2 = skip it this frame.
+extern "C" int ps2x_movobj_sample(uint8_t *rdram, uint32_t flagAddr)
+{
+    constexpr uint32_t kMaxSamples = 299u;
+    uint32_t count;
+    std::memcpy(&count, rdram + ((flagAddr + 0xCu) & 0x1FFFFFCu), 4);
+    if (count >= kMaxSamples)
+    {
+        std::printf("[ai] moving object path at 0x%x full (%u samples): ended early\n", flagAddr, count);
+        return 1;
+    }
+    struct Last
+    {
+        uint32_t record;
+        std::chrono::steady_clock::time_point time;
+    };
+    static Last s_last[8] = {};
+    static unsigned s_next = 0;
+    const auto now = std::chrono::steady_clock::now();
+    for (Last &l : s_last)
+        if (l.record == flagAddr)
+        {
+            if (now - l.time < std::chrono::milliseconds(29))
+                return 2;
+            l.time = now;
+            return 0;
+        }
+    s_last[s_next++ & 7u] = {flagAddr, now};
+    return 0;
 }
 
 // Widescreen=1: the game's screen cameras get a 16:9 view window, called from RwCameraSetViewWindow's entry
