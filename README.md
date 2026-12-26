@@ -71,7 +71,7 @@ On the first start, the memory card screen waits for a button: press **A** (or *
 
 ## What works today
 
-In the version you can download now, **alpha 0.0.2**:
+In the version you can download now, **alpha 0.0.3**:
 
 - ✅ **The game starts and plays**: movies, menus, Exhibition, New Season and two-player matches.
 - ✅ **60 fps** in menus and matches, or **120, 144, 165 and 240 fps** on fast screens. You can go back to the original 30.

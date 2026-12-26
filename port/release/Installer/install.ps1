@@ -9,7 +9,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $dest = Join-Path $root "GameFiles"
 
 Write-Host ""
-Write-Host "  WWE Crush Hour - native PC port  (alpha 0.0.2)"
+Write-Host "  WWE Crush Hour - native PC port  (alpha 0.0.3)"
 Write-Host "  ---------------------------------------------"
 Write-Host "  This copies the game data from your own disc or disc image."
 Write-Host ""

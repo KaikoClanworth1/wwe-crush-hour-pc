@@ -1,4 +1,4 @@
-﻿WWE Crush Hour - native PC port   alpha 0.0.2
+﻿WWE Crush Hour - native PC port   alpha 0.0.3
 =============================================
 
 This is an early alpha. It contains NO game files: you need your own copy of
@@ -10,6 +10,11 @@ Install:  or by hand: double-click "Install WWE Crush Hour.bat" and pick your .i
           and pick the disc drive / a folder with the disc's files). The game data (about 1.1 GB) is
           copied into the GameFiles folder.
 Play:     double-click "Play WWE Crush Hour.bat"
+
+New in alpha 0.0.3
+------------------
+- Fix: the game froze as a Battle Royal match started (the railway arena), at 60 fps and above.
+- Fix: the "finish a season" achievement could fire before the season was finished.
 
 New in alpha 0.0.2
 ------------------
