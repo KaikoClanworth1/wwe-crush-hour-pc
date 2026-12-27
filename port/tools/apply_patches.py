@@ -33,6 +33,7 @@ BUILD_PATCHES = [
     'patch_animloop.py',
     'patch_animqueue.py',
     'patch_spriteflush.py',
+    'patch_queuedload.py',
     'patch_camlock.py',
     # PC features
     'patch_60fps.py',

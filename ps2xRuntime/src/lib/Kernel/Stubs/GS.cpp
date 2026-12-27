@@ -1378,6 +1378,7 @@ namespace ps2_stubs
     void sceGszbufaddr(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         (void)rdram;
+        (void)runtime;
         uint32_t param_1 = getRegU32(ctx, 4);
         int32_t w = static_cast<int32_t>(static_cast<int16_t>(getRegU32(ctx, 5) & 0xFFFF));
         int32_t h = static_cast<int32_t>(static_cast<int16_t>(getRegU32(ctx, 6) & 0xFFFF));
@@ -1404,19 +1405,14 @@ namespace ps2_stubs
 
         int32_t product = width_blocks * height_blocks;
 
-        uint64_t gparam_val = 0;
-        if (runtime)
-        {
-            uint8_t *scratch = runtime->memory().getScratchpad();
-            if (scratch)
-            {
-                std::memcpy(&gparam_val, scratch + 0x100, sizeof(gparam_val));
-            }
-        }
-        if ((gparam_val & 0xFFFF0000FFFFULL) == 1ULL)
-            product = (product * 0x10000) >> 16;
-        else
-            product = (product * 0x20000) >> 16;
+        // One buffer in interlaced field mode, two otherwise. libgraph tests its GsGParam as 16-bit fields; ours
+        // is packed in bytes, so test g_gparam itself: reading ours as 16-bit fields never matched and always
+        // counted two buffers, which left 70 pages (560 KB) unused below the Z buffer and RenderWare's texture
+        // cache too small for the arenas with many locked textures (Battle Royal drew no HUD or menus).
+        const bool fieldMode = (g_gparam.interlace & 0x1u) != 0u && (g_gparam.ffmode & 0x1u) == 0u;
+        if (!fieldMode)
+            product *= 2;
+        product = static_cast<int16_t>(product);
 
         setReturnS32(ctx, product);
     }
