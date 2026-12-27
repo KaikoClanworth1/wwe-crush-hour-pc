@@ -15,6 +15,7 @@
 #include <d3dcompiler.h>
 #include <dxgi1_5.h>
 #include <xaudio2.h>
+#include "../audio/mix_limiter.h"
 #include <Xinput.h>
 #include <shlobj.h>
 #include <shellapi.h>
@@ -149,6 +150,7 @@ namespace ps2host
 
         ComPtr<IXAudio2> g_xaudio;
         IXAudio2MasteringVoice *g_master = nullptr;
+        ps2audio::MixLimiter *g_mixLimiter = nullptr; // on g_master: master volume and peak limiter
         std::recursive_mutex g_audioMutex;
         std::vector<std::function<void()>> g_audioResetListeners;
         std::atomic<bool> g_audioLost{false}; // XAudio2 critical error (device removed); rebuilt in pumpMessages
@@ -1165,8 +1167,8 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
             g_config.masterVolume = volume;
             std::lock_guard lock(g_audioMutex);
             const char *mute = std::getenv("PS2X_MUTE");
-            if (g_master && !(mute && *mute && *mute != '0'))
-                g_master->SetVolume(static_cast<float>(volume) / 100.0f);
+            if (g_mixLimiter && !(mute && *mute && *mute != '0'))
+                g_mixLimiter->setVolume(static_cast<float>(volume) / 100.0f);
             writeSetting(L"Audio", L"MasterVolume", static_cast<int>(volume));
             break;
         }
@@ -1278,9 +1280,14 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
                 g_xaudio.Reset();
                 return false;
             }
-            if (FAILED(g_xaudio->CreateMasteringVoice(&g_master, 2, 48000)))
+            g_mixLimiter = new ps2audio::MixLimiter();
+            XAUDIO2_EFFECT_DESCRIPTOR effect{static_cast<IXAPO *>(g_mixLimiter), TRUE, 2};
+            const XAUDIO2_EFFECT_CHAIN chain{1, &effect};
+            if (FAILED(g_xaudio->CreateMasteringVoice(&g_master, 2, 48000, 0, nullptr, &chain)))
             {
                 g_master = nullptr;
+                g_mixLimiter->Release();
+                g_mixLimiter = nullptr;
                 g_xaudio.Reset();
                 return false;
             }
@@ -1288,7 +1295,7 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
             float master = static_cast<float>(std::min(g_config.masterVolume, 100u)) / 100.0f;
             if (const char *mute = std::getenv("PS2X_MUTE"); mute && *mute && *mute != '0')
                 master = 0.0f; // silent automated test runs
-            g_master->SetVolume(master);
+            g_mixLimiter->setVolume(master);
             return true;
         }
 
@@ -1301,6 +1308,11 @@ float4 ps_main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target { re
             {
                 g_master->DestroyVoice();
                 g_master = nullptr;
+            }
+            if (g_mixLimiter)
+            {
+                g_mixLimiter->Release();
+                g_mixLimiter = nullptr;
             }
             if (g_xaudio)
             {

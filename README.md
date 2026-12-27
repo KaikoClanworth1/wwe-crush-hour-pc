@@ -93,17 +93,19 @@ In the version you can download now, **alpha 0.0.3**:
 
 Controllers work as on the PlayStation 2, with the buttons in the same places. The first controller is player 1, the second is player 2. The keyboard is player 1.
 
-| Xbox pad | PlayStation 2 | Keyboard |
-|---|---|---|
-| **A** | Cross | X, Space |
-| **B** | Circle | C, Backspace |
-| **X** | Square | Z |
-| **Y** | Triangle | V |
-| **LB** / **RB** | L1 / R1 | Q / E |
-| **LT** / **RT** | L2 / R2 | 1 / 3 |
-| **Left stick** | Left stick | W A S D |
-| **D-pad** | D-pad | Arrow keys |
-| **Start** / **Back** | Start / Select | Enter / Tab or right Shift |
+| Xbox pad | PlayStation 2 | Keyboard | In a match |
+|---|---|---|---|
+| **A** | Cross | X, Space | Drive |
+| **B** | Circle | C, Backspace | Turbo |
+| **X** | Square | Z | Brake / reverse |
+| **Y** | Triangle | V | Special move, when the bar is full |
+| **RB** | R1 | E | Machine gun |
+| **RT** | R2 | 3 | **Fire the weapon you picked up** (rockets and other items) |
+| **LT** | L2 | 1 | Next weapon |
+| **LB** | L1 | Q | Power slide, for sharp turns |
+| **Left stick** | Left stick | W A S D | Steer |
+| **D-pad** | D-pad | Arrow keys | Steer, drive and brake |
+| **Start** / **Back** | Start / Select | Enter / Tab or right Shift | Pause / change camera |
 
 | Key | What it does |
 |---|---|

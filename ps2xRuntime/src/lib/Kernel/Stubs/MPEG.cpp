@@ -1289,7 +1289,7 @@ namespace ps2_stubs
             a.pending.insert(a.pending.end(), payload + 4, payload + size);
             if (!a.headerParsed)
             {
-                if (a.pending.size() < 32u)
+                if (a.pending.size() < 40u)
                     return;
                 if (std::memcmp(a.pending.data(), "SShd", 4) != 0)
                 {
@@ -1305,7 +1305,9 @@ namespace ps2_stubs
                 a.rate = rate ? rate : 48000u;
                 a.channels = std::clamp<uint32_t>(ch, 1u, 2u);
                 a.interleave = inter ? inter : 512u;
-                a.pending.erase(a.pending.begin(), a.pending.begin() + 32); // SShd(24) + SSbd(8)
+                // 'SShd' + size + 24 bytes, then 'SSbd' + size: 40 bytes. (Skipping 32 shifted every block by 8
+                // bytes, so each one began with 4 samples of the other channel: ~375 clicks a second.)
+                a.pending.erase(a.pending.begin(), a.pending.begin() + 40);
                 a.headerParsed = true;
                 if (!a.pcm)
                     return; // ADPCM movie audio: not used by this game

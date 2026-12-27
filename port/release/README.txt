@@ -70,6 +70,12 @@ XInput controllers (Xbox pads) work directly, and the game's button prompts and 
 Options screen show Xbox buttons (A, B, X, Y, LB, RB, LT, RT, RS - the glyphs come from WWE
 SmackDown vs Raw 2011). Multiplayer is 2-player split screen (the game only supports two
 controllers): the first pad is player 1, the second pad is player 2.
+In a match (Xbox / PlayStation):
+  A / Cross        drive               X / Square     brake, reverse
+  B / Circle       turbo               Y / Triangle   special move (full bar)
+  RB / R1          machine gun         RT / R2        fire the weapon you picked up
+  LT / L2          next weapon         LB / L1        power slide
+  Back / Select    change camera
 Keyboard (acts as player 1):
   D-pad         Arrow keys          Left stick   W A S D
   A             X or Space          B            C or Backspace
