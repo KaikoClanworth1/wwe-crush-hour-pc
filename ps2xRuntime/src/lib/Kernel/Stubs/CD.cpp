@@ -182,6 +182,14 @@ namespace ps2_stubs
             return now + ticks;
         }
 
+        // Plain reads and file lookups must not move a stream that is running: a car loading while the HUD
+        // portrait video played made the video continue inside the car's file.
+        void setIdleCdPosition(uint32_t lbn)
+        {
+            if (!g_cdStreamTiming.active)
+                g_cdStreamingLbn = lbn;
+        }
+
         void restartCdStreamAt(uint32_t lbn, PS2Runtime *runtime)
         {
             g_cdStreamingLbn = lbn;
@@ -354,7 +362,7 @@ namespace ps2_stubs
 
         if (ok)
         {
-            g_cdStreamingLbn = selected.lbn + selected.sectors;
+            setIdleCdPosition(selected.lbn + selected.sectors);
             setReturnS32(ctx, 1); // command accepted/success
             return;
         }
@@ -540,7 +548,7 @@ namespace ps2_stubs
                 break;
             }
 
-            g_cdStreamingLbn = lbn + sectors;
+            setIdleCdPosition(lbn + sectors);
         }
 
         setReturnS32(ctx, ok ? 1 : 0);
@@ -674,8 +682,9 @@ namespace ps2_stubs
             return;
         }
 
-        g_cdStreamingLbn = resolvedEntry.baseLbn;
-        g_cdStreamingEndLbn = resolvedEntry.baseLbn + resolvedEntry.sectors;
+        setIdleCdPosition(resolvedEntry.baseLbn);
+        if (!g_cdStreamTiming.active)
+            g_cdStreamingEndLbn = resolvedEntry.baseLbn + resolvedEntry.sectors;
         if (shouldTrace)
         {
             RUNTIME_LOG("[sceCdSearchFile:ok] path=\"" << sanitizeForLog(path)

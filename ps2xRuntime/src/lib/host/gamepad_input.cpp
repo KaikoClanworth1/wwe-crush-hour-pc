@@ -27,6 +27,12 @@ namespace ps2host::input
     namespace
     {
         float g_deadzone = 0.15f;
+        struct PadTriggers
+        {
+            TriggerRest left, right;
+            bool leftUsed = false, rightUsed = false; // logged once each: did the triggers ever reach the game?
+        };
+        PadTriggers g_triggers[kMaxPads];
 
         void fillButtons(PadState &p, bool up, bool down, bool left, bool right, bool south, bool east, bool west,
                          bool north, bool l1, bool r1, bool l3, bool r3, bool start, bool select)
@@ -43,8 +49,11 @@ namespace ps2host::input
                     p.buttons |= m.bit;
         }
 
-        void fillAnalog(PadState &p, int lx, int ly, int rx, int ry, int lt, int rt)
+        void fillAnalog(PadState &p, int index, int lx, int ly, int rx, int ry, int lt, int rt)
         {
+            PadTriggers &trig = g_triggers[index];
+            lt = trig.left(lt);
+            rt = trig.right(rt);
             const StickBytes left = radialStick(lx, ly, g_deadzone);
             const StickBytes right = radialStick(rx, ry, g_deadzone);
             p.lx = left.x;
@@ -57,6 +66,16 @@ namespace ps2host::input
                 p.buttons |= kBtnL2;
             if (p.r2 > kTriggerPressedAt)
                 p.buttons |= kBtnR2;
+            if (p.l2 > kTriggerPressedAt && !trig.leftUsed)
+            {
+                trig.leftUsed = true;
+                std::printf("[input] controller %d: L2 / LT pressed (rest %d)\n", index + 1, trig.left.lowest);
+            }
+            if (p.r2 > kTriggerPressedAt && !trig.rightUsed)
+            {
+                trig.rightUsed = true;
+                std::printf("[input] controller %d: R2 / RT pressed (rest %d)\n", index + 1, trig.right.lowest);
+            }
         }
 
         // ---- XInput -----------------------------------------------------------------------------------------
@@ -74,6 +93,7 @@ namespace ps2host::input
                 if (XInputGetState(static_cast<DWORD>(i), &xs) != ERROR_SUCCESS)
                 {
                     g_xinputRetryAt[i] = now + 1.0;
+                    g_triggers[i] = {};
                     continue;
                 }
                 PadState &p = pads[i];
@@ -85,7 +105,7 @@ namespace ps2host::input
                             b & XINPUT_GAMEPAD_LEFT_THUMB, b & XINPUT_GAMEPAD_RIGHT_THUMB, b & XINPUT_GAMEPAD_START,
                             b & XINPUT_GAMEPAD_BACK);
                 // XInput's y axes point up; the PS2's point down.
-                fillAnalog(p, xs.Gamepad.sThumbLX, -static_cast<int>(xs.Gamepad.sThumbLY), xs.Gamepad.sThumbRX,
+                fillAnalog(p, i, xs.Gamepad.sThumbLX, -static_cast<int>(xs.Gamepad.sThumbLY), xs.Gamepad.sThumbRX,
                            -static_cast<int>(xs.Gamepad.sThumbRY), xs.Gamepad.bLeftTrigger * 32767 / 255,
                            xs.Gamepad.bRightTrigger * 32767 / 255);
             }
@@ -121,7 +141,10 @@ namespace ps2host::input
                     {
                         g = SDL_OpenGamepad(ids[i]);
                         if (g)
+                        {
+                            g_triggers[&g - g_slots] = {};
                             std::printf("[input] controller connected: %s\n", SDL_GetGamepadName(g));
+                        }
                         break;
                     }
                 }
@@ -150,7 +173,7 @@ namespace ps2host::input
                 p.menu = btn(SDL_GAMEPAD_BUTTON_GUIDE) || btn(SDL_GAMEPAD_BUTTON_TOUCHPAD);
                 auto axis = [g](SDL_GamepadAxis a) { return static_cast<int>(SDL_GetGamepadAxis(g, a)); };
                 // SDL's stick y axes already point down, like the PS2's.
-                fillAnalog(p, axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY), axis(SDL_GAMEPAD_AXIS_RIGHTX),
+                fillAnalog(p, i, axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY), axis(SDL_GAMEPAD_AXIS_RIGHTX),
                            axis(SDL_GAMEPAD_AXIS_RIGHTY), axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER),
                            axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
             }

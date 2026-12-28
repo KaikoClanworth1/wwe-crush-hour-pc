@@ -1783,6 +1783,59 @@ namespace ps2_stubs
             return true;
         }
 
+        // On a PS2 the callbacks run inside sceMpegGetPicture, so none can outlive its movie. Here they are guest
+        // invocations of their own: at the end of a movie the no-data callback keeps asking sceCdStRead for more,
+        // and the game deletes the player and frees its buffers meanwhile. Left alone, that callback got the first
+        // sectors of the *next* movie and wrote them to the old buffer address (sound objects of a replacement car
+        // in a Battle Royal: random crashes, and 16 KB missing from the new movie).
+        constexpr uint64_t mpegInvocationTag(uint32_t mpegAddr)
+        {
+            return (0x4D504547ull << 32u) | mpegAddr; // "MPEG"
+        }
+
+        // Counts the players that lived at an address, so a late callback never wakes the next one.
+        std::unordered_map<uint32_t, uint32_t> &mpegInstances()
+        {
+            static std::unordered_map<uint32_t, uint32_t> s_instances;
+            return s_instances;
+        }
+
+        void endMpegCallbacks(PS2Runtime *runtime, uint32_t mpegAddr)
+        {
+            ++mpegInstances()[mpegAddr];
+            if (!runtime)
+                return;
+            EeScheduler &scheduler = runtime->eeScheduler();
+            const GuestThread *self = scheduler.currentThread();
+            const uint64_t tag = mpegInvocationTag(mpegAddr);
+            auto endOn = [&](GuestThread &host)
+            {
+                // Called from inside the callback itself: it returns on its own.
+                if (&host == self)
+                    return;
+                auto it = std::find_if(host.invocations.begin(), host.invocations.end(), [tag](const GuestInvocation &inv)
+                                       { return inv.kind == GuestInvocationKind::RpcCallback && inv.tag == tag; });
+                if (it == host.invocations.end())
+                    return;
+                // pc 0 = "returned": the scheduler completes the invocation as soon as its wait ends, without
+                // running any more of its code.
+                for (; it != host.invocations.end(); ++it)
+                    it->context.pc = 0u;
+                host.wait.completion = {};
+                host.resumeCompletion = {};
+            };
+            for (int id = -1;; --id) // the scheduler's own callback threads
+            {
+                GuestThread *host = scheduler.thread(id);
+                if (!host)
+                    break;
+                endOn(*host);
+            }
+            for (int id = 1; id <= 256; ++id)
+                if (GuestThread *host = scheduler.thread(id))
+                    endOn(*host);
+        }
+
         void dispatchGuestStreamCallback(uint8_t *rdram,
                                          R5900Context *callerCtx,
                                          PS2Runtime *runtime,
@@ -1816,6 +1869,7 @@ namespace ps2_stubs
 
             GuestInvocation invocation{};
             invocation.kind = GuestInvocationKind::RpcCallback;
+            invocation.tag = mpegInvocationTag(event.mpegAddr);
             invocation.context = callbackCtx;
             invocation.onComplete = [runtime, cbDataAddr](const R5900Context &, R5900Context &)
             {
@@ -1869,10 +1923,13 @@ namespace ps2_stubs
                 callbackCtx.pc = cb.func;
                 GuestInvocation invocation{};
                 invocation.kind = GuestInvocationKind::RpcCallback;
+                invocation.tag = mpegInvocationTag(mpegAddr);
                 invocation.context = callbackCtx;
-                invocation.onComplete = [runtime, cbDataAddr, mpegAddr](const R5900Context &, R5900Context &)
+                invocation.onComplete = [runtime, cbDataAddr, mpegAddr, instance = mpegInstances()[mpegAddr]](const R5900Context &, R5900Context &)
                 {
                     runtime->guestFree(cbDataAddr);
+                    if (mpegInstances()[mpegAddr] != instance)
+                        return; // that player is gone
                     runtime->eeScheduler().completeExternalWait(kMpegPictureWaitType, mpegAddr, KE_OK);
                 };
                 runtime->eeScheduler().queueInvocation(std::move(invocation));
@@ -2345,6 +2402,13 @@ namespace ps2_stubs
         }
     }
 
+    // Guest work block of each open player, by sceMpeg address (EE thread only).
+    static std::unordered_map<uint32_t, uint32_t> &mpegWorkBlocks()
+    {
+        static std::unordered_map<uint32_t, uint32_t> s_blocks;
+        return s_blocks;
+    }
+
     void sceMpegCreate(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         const uint32_t param_1 = getRegU32(ctx, 4); // a0
@@ -2378,6 +2442,14 @@ namespace ps2_stubs
 
         const uint32_t allocResult = runtime ? runtime->guestMalloc(0x600, 8u) : (uVar3 + 0x200u);
         mpegGuestWrite32(rdram, uVar3 + 0x44, allocResult);
+        if (runtime)
+        {
+            // Given back by sceMpegDelete; every portrait and arena video used to leak this block.
+            uint32_t &owned = mpegWorkBlocks()[param_1];
+            if (owned != 0u)
+                runtime->guestFree(owned);
+            owned = allocResult;
+        }
 
         // param_1[0..2] = 0; param_1[4..0xe] = 0xffffffff/0 as per decompilation
         mpegGuestWrite32(rdram, param_1 + 0x00, 0);
@@ -2432,10 +2504,17 @@ namespace ps2_stubs
         (void)rdram;
 
         const uint32_t mpegAddr = getRegU32(ctx, 4);
+        endMpegCallbacks(runtime, mpegAddr);
         {
             std::lock_guard<std::mutex> lock(g_mpeg_stub_mutex);
             g_mpeg_stub_state.callbacksByMpeg.erase(mpegAddr);
             g_mpeg_stub_state.playbackByMpeg.erase(mpegAddr);
+        }
+        if (auto it = mpegWorkBlocks().find(mpegAddr); it != mpegWorkBlocks().end())
+        {
+            if (it->second != 0u)
+                runtime->guestFree(it->second);
+            mpegWorkBlocks().erase(it);
         }
         runtime->eeScheduler().completeExternalWait(kMpegPictureWaitType, mpegAddr, KE_WAIT_DELETE);
         setReturnU32(ctx, 0u);
@@ -2907,8 +2986,8 @@ namespace ps2_stubs
 #if defined(PS2X_NATIVE_HOST)
         stopPssAudio(getRegU32(ctx, 4));
 #endif
-        (void)runtime;
         const uint32_t param_1 = getRegU32(ctx, 4);
+        endMpegCallbacks(runtime, param_1); // a looping movie starts over with a new callback
         {
             std::lock_guard<std::mutex> lock(g_mpeg_stub_mutex);
             MpegPlaybackState &playback = getPlaybackState(param_1);

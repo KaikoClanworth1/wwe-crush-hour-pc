@@ -46,6 +46,21 @@ namespace ps2host::input
         return static_cast<uint8_t>(std::clamp(value * 255 / 32767, 0, 255));
     }
 
+    // A trigger measured from where it rests: some never read 0 when released (worn, or half pulled until first
+    // moved). The game would see L2 / R2 held for ever, and it only fires a picked-up weapon once R2 has been
+    // released. The rest position is the lowest value seen since the controller was connected.
+    struct TriggerRest
+    {
+        int lowest = 32767;
+        int operator()(int value)
+        {
+            lowest = std::min(lowest, std::clamp(value, 0, 32767));
+            if (lowest > 24000)
+                return 0; // held since it was connected: the rest position is not known yet
+            return static_cast<int>((static_cast<int64_t>(value) - lowest) * 32767 / (32767 - lowest));
+        }
+    };
+
     // Pressure at which a trigger also sets its digital L2 / R2 bit.
     inline constexpr uint8_t kTriggerPressedAt = 40;
 
