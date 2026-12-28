@@ -1,4 +1,4 @@
-﻿WWE Crush Hour - native PC port   alpha 0.0.3
+﻿WWE Crush Hour - native PC port   alpha 0.0.4
 =============================================
 
 This is an early alpha. It contains NO game files: you need your own copy of
@@ -10,6 +10,13 @@ Install:  or by hand: double-click "Install WWE Crush Hour.bat" and pick your .i
           and pick the disc drive / a folder with the disc's files). The game data (about 1.1 GB) is
           copied into the GameFiles folder.
 Play:     double-click "Play WWE Crush Hour.bat"
+
+New in alpha 0.0.4
+------------------
+- Fix: health, scores, messages and the menu after the match were missing in the Battle Royal arena.
+- Fix: in Battle Royal no new cars came after the first ones were destroyed, so the match never ended.
+- Fix: crackling sound in the movies and the superstars' entrances, and too loud sound in busy matches.
+- This file now says what each button does in a match (picked-up weapons: RT / R2).
 
 New in alpha 0.0.3
 ------------------
