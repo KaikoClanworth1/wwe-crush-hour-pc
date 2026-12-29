@@ -94,6 +94,52 @@ void register_pad_input_tests()
             t.Equals(static_cast<int>(triggerPressure(16384)), 127, "half pulled trigger is half pressure");
         });
 
+        tc.Run("a trigger is released wherever it comes to rest", [](TestCase &t)
+               {
+            // Presses seen while the trigger is pulled three times, with `rest` in between, polled at 60 Hz.
+            auto presses = [](std::vector<int> rests, int peak)
+            {
+                ps2host::input::TriggerState trigger;
+                double now = 0.0;
+                int count = 0;
+                bool was = false;
+                auto hold = [&](int v, int polls)
+                {
+                    for (int i = 0; i < polls; ++i, now += 1.0 / 60.0)
+                    {
+                        const bool down = trigger((v + (i & 1)) * 32767 / 255, now) != 0u;
+                        count += down && !was;
+                        was = down;
+                    }
+                };
+                for (const int rest : rests)
+                {
+                    hold(rest, 60);
+                    hold((rest + peak) / 2, 2);
+                    hold(peak, 12);
+                    hold((rest + peak) / 2, 2);
+                }
+                hold(rests.back(), 60);
+                return was ? -count : count; // negative: still pressed at the end
+            };
+            t.Equals(presses({0, 0, 0}, 254), 3, "a good trigger");
+            t.Equals(presses({30, 30, 30}, 254), 3, "rests a little above 0");
+            t.Equals(presses({120, 120, 120}, 254), 3, "rests half way");
+            t.Equals(presses({0, 90, 140}, 254), 3, "comes back to a different place each time");
+            t.Equals(presses({0, 0, 0}, 70), 3, "light pulls");
+            ps2host::input::TriggerState glitch;
+            glitch(0, 0.0); // a reconnecting pad reports 0 once, then its real rest position
+            bool down = true;
+            for (int i = 1; i < 300; ++i)
+                down = glitch(110 * 32767 / 255, i / 60.0) != 0u;
+            t.IsTrue(!down, "a value that stands still part of the way is where the trigger rests");
+            ps2host::input::TriggerState held;
+            held(0, 0.0);
+            for (int i = 1; i < 600; ++i)
+                down = held(32767, i / 60.0) != 0u;
+            t.IsTrue(down, "a trigger held down stays pressed");
+        });
+
         tc.Run("key binding names parse to virtual-key codes", [](TestCase &t)
                {
             using ps2host::input::keyCode;

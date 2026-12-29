@@ -1199,6 +1199,10 @@ namespace ps2_stubs
             std::deque<std::vector<int16_t>> ready;  // complete chunks waiting for queue space
             std::vector<int16_t> building;           // chunk being assembled
             bool started = false;
+            std::chrono::steady_clock::time_point fedAt{}; // last feed, for the log when the sound runs dry
+            int dry = 0;
+            bool cushioned = false;   // the silence that keeps some sound in hand has been queued on this voice
+            uint32_t cushionMs = 160u;
         };
         std::mutex g_pssAudioMutex;
         std::unordered_map<uint32_t, PssAudioStream> g_pssAudio;
@@ -1239,6 +1243,7 @@ namespace ps2_stubs
             }
             a.voice->SetVolume(ps2host::movieGain());
             a.started = false;
+            a.cushioned = false;
             return true;
         }
 
@@ -1344,9 +1349,28 @@ namespace ps2_stubs
                 }
             }
             XAUDIO2_VOICE_STATE st{};
-            a.voice->GetState(&st, XAUDIO2_VOICE_NOSAMPLESPLAYED);
+            a.voice->GetState(&st);
             while (a.queued.size() > st.BuffersQueued)
                 a.queued.pop_front();
+            const auto feedNow = std::chrono::steady_clock::now();
+            // The game reads on only when the decoded pictures are used up, so sound arrives in bursts (~300 ms), each
+            // just as the last one ends: any delay cut the music. A little silence first keeps that much in hand;
+            // a movie that still runs dry gets more.
+            const bool ranDry = a.started && st.BuffersQueued == 0u;
+            if (!a.ready.empty() && (ranDry || !a.cushioned))
+            {
+                if (ranDry)
+                {
+                    a.cushionMs = std::min(a.cushionMs * 2u, 480u);
+                    if (++a.dry <= 5)
+                        std::printf("[movie-audio] ran dry (%d) at %.1f s: %d ms since the last data\n", a.dry,
+                                    static_cast<double>(st.SamplesPlayed) / a.rate,
+                                    static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(feedNow - a.fedAt).count()));
+                }
+                a.ready.emplace_front(static_cast<size_t>(a.rate) * a.cushionMs / 1000u * a.channels, int16_t{0});
+                a.cushioned = true;
+            }
+            a.fedAt = feedNow;
             // Never drop audio: chunks the voice cannot take yet wait in `ready`.
             while (!a.ready.empty() && a.queued.size() < XAUDIO2_MAX_QUEUED_BUFFERS - 2u)
             {
@@ -1362,7 +1386,6 @@ namespace ps2_stubs
                     break;
                 }
             }
-            // Pre-buffer ~120 ms so decode jitter does not starve the voice right away.
             if (!a.started && a.queued.size() >= 3u)
             {
                 a.voice->Start();

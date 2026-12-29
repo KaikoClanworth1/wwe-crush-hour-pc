@@ -29,8 +29,8 @@ namespace ps2host::input
         float g_deadzone = 0.15f;
         struct PadTriggers
         {
-            TriggerRest left, right;
-            bool leftUsed = false, rightUsed = false; // logged once each: did the triggers ever reach the game?
+            TriggerState left, right;
+            int leftLines = 16, rightLines = 16; // log lines left: shows in reports how the pad's triggers behave
         };
         PadTriggers g_triggers[kMaxPads];
 
@@ -49,33 +49,36 @@ namespace ps2host::input
                     p.buttons |= m.bit;
         }
 
-        void fillAnalog(PadState &p, int index, int lx, int ly, int rx, int ry, int lt, int rt)
+        uint8_t readTrigger(TriggerState &t, int &lines, const char *name, int index, int value, double now)
         {
-            PadTriggers &trig = g_triggers[index];
-            lt = trig.left(lt);
-            rt = trig.right(rt);
+            const bool was = t.pressed;
+            const int low = t.low, high = t.high;
+            const uint8_t pressure = t(value, now);
+            if (t.pressed != was && lines > 0)
+            {
+                --lines;
+                std::printf("[input] controller %d: %s %s at %d (%s %d)\n", index + 1, name,
+                            t.pressed ? "pressed" : "released", triggerPressure(value), t.pressed ? "rest" : "peak",
+                            t.pressed ? low : high);
+            }
+            return pressure;
+        }
+
+        void fillAnalog(PadState &p, int index, int lx, int ly, int rx, int ry, int lt, int rt, double now)
+        {
             const StickBytes left = radialStick(lx, ly, g_deadzone);
             const StickBytes right = radialStick(rx, ry, g_deadzone);
             p.lx = left.x;
             p.ly = left.y;
             p.rx = right.x;
             p.ry = right.y;
-            p.l2 = triggerPressure(lt);
-            p.r2 = triggerPressure(rt);
-            if (p.l2 > kTriggerPressedAt)
+            PadTriggers &trig = g_triggers[index];
+            p.l2 = readTrigger(trig.left, trig.leftLines, "L2 / LT", index, lt, now);
+            p.r2 = readTrigger(trig.right, trig.rightLines, "R2 / RT", index, rt, now);
+            if (p.l2)
                 p.buttons |= kBtnL2;
-            if (p.r2 > kTriggerPressedAt)
+            if (p.r2)
                 p.buttons |= kBtnR2;
-            if (p.l2 > kTriggerPressedAt && !trig.leftUsed)
-            {
-                trig.leftUsed = true;
-                std::printf("[input] controller %d: L2 / LT pressed (rest %d)\n", index + 1, trig.left.lowest);
-            }
-            if (p.r2 > kTriggerPressedAt && !trig.rightUsed)
-            {
-                trig.rightUsed = true;
-                std::printf("[input] controller %d: R2 / RT pressed (rest %d)\n", index + 1, trig.right.lowest);
-            }
         }
 
         // ---- XInput -----------------------------------------------------------------------------------------
@@ -107,7 +110,7 @@ namespace ps2host::input
                 // XInput's y axes point up; the PS2's point down.
                 fillAnalog(p, i, xs.Gamepad.sThumbLX, -static_cast<int>(xs.Gamepad.sThumbLY), xs.Gamepad.sThumbRX,
                            -static_cast<int>(xs.Gamepad.sThumbRY), xs.Gamepad.bLeftTrigger * 32767 / 255,
-                           xs.Gamepad.bRightTrigger * 32767 / 255);
+                           xs.Gamepad.bRightTrigger * 32767 / 255, now);
             }
         }
 
@@ -152,7 +155,7 @@ namespace ps2host::input
             SDL_free(ids);
         }
 
-        void pollSdl(PadState pads[kMaxPads])
+        void pollSdl(PadState pads[kMaxPads], double now)
         {
             SDL_UpdateGamepads();
             updateSlots();
@@ -175,7 +178,7 @@ namespace ps2host::input
                 // SDL's stick y axes already point down, like the PS2's.
                 fillAnalog(p, i, axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY), axis(SDL_GAMEPAD_AXIS_RIGHTX),
                            axis(SDL_GAMEPAD_AXIS_RIGHTY), axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER),
-                           axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+                           axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), now);
             }
             // Nothing reads SDL's event queue (the host has its own window and message loop): keep it empty.
             SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
@@ -217,7 +220,7 @@ namespace ps2host::input
 #if PS2X_HAS_SDL3
         if (g_sdl)
         {
-            pollSdl(pads);
+            pollSdl(pads, now);
             return;
         }
 #endif

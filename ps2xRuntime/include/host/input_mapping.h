@@ -46,23 +46,60 @@ namespace ps2host::input
         return static_cast<uint8_t>(std::clamp(value * 255 / 32767, 0, 255));
     }
 
-    // A trigger measured from where it rests: some never read 0 when released (worn, or half pulled until first
-    // moved). The game would see L2 / R2 held for ever, and it only fires a picked-up weapon once R2 has been
-    // released. The rest position is the lowest value seen since the controller was connected.
-    struct TriggerRest
+    // Pull (0..255) above its rest at which a trigger counts as pressed.
+    inline constexpr uint8_t kTriggerPressedAt = 40;
+
+    // Is an analog trigger pressed? The game fires a picked-up weapon only after R2 has been released, so a trigger
+    // that never seems released blocks it for ever. A fixed threshold is not enough: worn pads rest well above 0,
+    // some come back to a different place after each pull, and a pad that reconnects can report 0 for a moment. So
+    // press and release are changes: up by kTriggerPressedAt from the lowest value since the last release, and down
+    // by kReleaseDrop from the highest since the press (or to the bottom). A value that stands still part of the
+    // way for kSettleSeconds is where the trigger rests, not a finger.
+    struct TriggerState
     {
-        int lowest = 32767;
-        int operator()(int value)
+        static constexpr int kReleaseDrop = 64, kSteady = 4, kNearlyFull = 235;
+        static constexpr double kSettleSeconds = 3.0;
+        bool pressed = false, known = false;
+        int low = 0, high = 0, steadyAt = 0;
+        double steadySince = 0.0;
+
+        // value: 0..32767 as the controller reports it. Returns the pressure for the game: 0 unless pressed.
+        uint8_t operator()(int value, double now)
         {
-            lowest = std::min(lowest, std::clamp(value, 0, 32767));
-            if (lowest > 24000)
-                return 0; // held since it was connected: the rest position is not known yet
-            return static_cast<int>((static_cast<int64_t>(value) - lowest) * 32767 / (32767 - lowest));
+            const int v = triggerPressure(value);
+            if (!known)
+            {
+                known = true;
+                low = high = steadyAt = v;
+                steadySince = now;
+            }
+            if (v > steadyAt + kSteady || v < steadyAt - kSteady)
+            {
+                steadyAt = v;
+                steadySince = now;
+            }
+            if (!pressed)
+            {
+                low = std::min(low, v);
+                if (v > low + kTriggerPressedAt)
+                {
+                    pressed = true;
+                    high = v;
+                }
+            }
+            else
+            {
+                high = std::max(high, v);
+                const bool settled = v < kNearlyFull && now - steadySince >= kSettleSeconds;
+                if (v <= high - kReleaseDrop || v <= kTriggerPressedAt / 2 || settled)
+                {
+                    pressed = false;
+                    low = v;
+                }
+            }
+            return pressed ? static_cast<uint8_t>(std::max(v, static_cast<int>(kTriggerPressedAt) + 1)) : uint8_t{0};
         }
     };
-
-    // Pressure at which a trigger also sets its digital L2 / R2 bit.
-    inline constexpr uint8_t kTriggerPressedAt = 40;
 
     // PS2 pad buttons by name, in libpad bit order (matches ps2host::PadButton).
     struct ButtonName
