@@ -1,4 +1,4 @@
-﻿WWE Crush Hour - native PC port   alpha 0.0.5
+﻿WWE Crush Hour - native PC port   alpha 0.0.6
 =============================================
 
 This is an early alpha. It contains NO game files: you need your own copy of
@@ -10,6 +10,13 @@ Install:  or by hand: double-click "Install WWE Crush Hour.bat" and pick your .i
           and pick the disc drive / a folder with the disc's files). The game data (about 1.1 GB) is
           copied into the GameFiles folder.
 Play:     double-click "Play WWE Crush Hour.bat"
+
+New in alpha 0.0.6
+------------------
+- Fix: the machine gun (RB / R1) also pressed "next weapon", so the weapon you had picked up kept
+  changing while you fired. LT / L2 also fired the machine gun. Each button now does only its own job.
+- The log now shows what each press of RT / R2 does to the ammo. If a picked-up weapon still does not
+  fire, press RT / R2 a few times in a match, then send a report with F3.
 
 New in alpha 0.0.5
 ------------------

@@ -71,7 +71,7 @@ On the first start, the memory card screen waits for a button: press **A** (or *
 
 ## What works today
 
-In the version you can download now, **alpha 0.0.5**:
+In the version you can download now, **alpha 0.0.6**:
 
 - ✅ **The game starts and plays**: movies, menus, Exhibition, New Season and two-player matches.
 - ✅ **60 fps** in menus and matches, or **120, 144, 165 and 240 fps** on fast screens. You can go back to the original 30.
@@ -85,7 +85,7 @@ In the version you can download now, **alpha 0.0.5**:
 - ✅ **Saves in your Saved Games folder**, with the previous save kept if something goes wrong while saving.
 - ✅ **Faarooq**: his finished car was left unused on the disc. Turn him on in the mod menu and he gets his own place on the superstar select screen. This is experimental: his portrait and figure there are still being worked on.
 
-**Not tested yet.** Most of this was checked in automated test runs on one PC. Still to be tried: a whole season from start to finish, a second PC, and a range of graphics cards.
+**Not tested yet.** Most of this was checked in automated test runs on one PC. One player has finished a whole season without a crash. Still to be tried: a wider range of PCs and graphics cards.
 
 ---
 

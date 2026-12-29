@@ -73,7 +73,7 @@ namespace
 
     constexpr const char *kBase = "https://sho-ti.me/svr";
     constexpr const char *kPort = "wwe-crush-hour";
-    constexpr const char *kVersion = "0.0.5"; // the release's number (port/release/README.txt)
+    constexpr const char *kVersion = "0.0.6"; // the release's number (port/release/README.txt)
     constexpr size_t kMaxPictures = 5;
     constexpr size_t kMaxPictureBytes = 5u << 20;
     constexpr size_t kLogTail = 2u << 20; // of each log
