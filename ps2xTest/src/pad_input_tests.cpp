@@ -520,8 +520,8 @@ void register_pad_input_tests()
             t.Equals(data[14], static_cast<uint8_t>(0xFF), "cross pressure should be populated when pressed");
             t.Equals(data[15], static_cast<uint8_t>(0x00), "square pressure should be clear when not pressed");
             t.Equals(data[16], static_cast<uint8_t>(0xFF), "L1 pressure should be populated when pressed");
-            t.Equals(data[17], static_cast<uint8_t>(0x00), "L2 pressure should be clear when not pressed");
-            t.Equals(data[18], static_cast<uint8_t>(0x00), "R1 pressure should be clear when not pressed");
+            t.Equals(data[17], static_cast<uint8_t>(0x00), "R1 pressure should be clear when not pressed");
+            t.Equals(data[18], static_cast<uint8_t>(0x00), "L2 pressure should be clear when not pressed");
             t.Equals(data[19], static_cast<uint8_t>(0xFF), "R2 pressure should be populated when pressed");
 
             setRegU32(ctx, 4, 0u);
@@ -538,6 +538,16 @@ void register_pad_input_tests()
             t.Equals(data[14], static_cast<uint8_t>(0x00), "masked-out face-button pressure should clear");
             t.Equals(data[16], static_cast<uint8_t>(0xFF), "enabled L1 pressure should remain populated");
             t.Equals(data[19], static_cast<uint8_t>(0xFF), "enabled R2 pressure should remain populated");
+
+            // libpad order: 16 L1, 17 R1, 18 L2, 19 R2.
+            setRegU32(ctx, 4, 0u);
+            setRegU32(ctx, 5, 0u);
+            setRegU32(ctx, 6, 0xFFFFu);
+            ps2_stubs::scePadSetButtonInfo(rdram.data(), &ctx, nullptr);
+            ps2_stubs::setPadOverrideState(static_cast<uint16_t>(0xFFFFu & ~kPadBtnR1), 0x80, 0x80, 0x80, 0x80);
+            runPadRead(ctx, rdram);
+            t.Equals(data[17], static_cast<uint8_t>(0xFF), "R1 pressure should be byte 17");
+            t.Equals(data[18], static_cast<uint8_t>(0x00), "R1 must not show up as L2");
 
             ps2_stubs::clearPadOverrideState();
             closePadPort(ctx, rdram);

@@ -199,8 +199,9 @@ namespace ps2_stubs
             data[14] = pressureValue(state, portState, kPadBtnCross);
             data[15] = pressureValue(state, portState, kPadBtnSquare);
             data[16] = pressureValue(state, portState, kPadBtnL1);
-            data[17] = pressureValue(state, portState, kPadBtnL2);
-            data[18] = pressureValue(state, portState, kPadBtnR1);
+            // R1 before L2 (libpad's order). Swapped, holding R1 also presses L2: the machine gun changed the weapon.
+            data[17] = pressureValue(state, portState, kPadBtnR1);
+            data[18] = pressureValue(state, portState, kPadBtnL2);
             data[19] = pressureValue(state, portState, kPadBtnR2);
         }
 
@@ -269,6 +270,42 @@ namespace ps2_stubs
             }
 
             return true;
+        }
+    }
+
+    // One log line per R2 press while player 1 carries a picked-up weapon, so a report shows whether it fired.
+    // Player+0xCC: the weapon (its ammo at +0x94); +0x100: the game waits for R2 to be released first; +0x188: AI.
+    static void logWeaponPress(uint8_t *rdram, bool r2Down)
+    {
+        static bool s_down = false;
+        static uint32_t s_weapon = 0u, s_wait = 0u, s_ai = 0u;
+        static int32_t s_ammo = 0;
+        static int s_left = 60;
+        if (r2Down == s_down || s_left <= 0)
+            return;
+        s_down = r2Down;
+        auto word = [rdram](uint32_t addr) -> uint32_t
+        {
+            uint32_t v = 0u;
+            if (addr >= 0x100000u && addr < 0x1FFFF00u && (addr & 3u) == 0u)
+                std::memcpy(&v, rdram + addr, 4);
+            return v;
+        };
+        const uint32_t player = word(0x4A2280u);
+        const uint32_t weapon = player ? word(player + 0xCCu) : 0u;
+        const int32_t ammo = weapon ? static_cast<int32_t>(word(weapon + 0x94u)) : 0;
+        if (r2Down)
+        {
+            s_weapon = weapon;
+            s_ammo = ammo;
+            s_wait = player ? (word(player + 0x100u) & 0xFFu) : 0u;
+            s_ai = player ? word(player + 0x188u) : 0u;
+        }
+        else if (s_weapon)
+        {
+            --s_left;
+            std::printf("[weapon] R2: ammo %d -> %d%s%s%s\n", s_ammo, ammo, weapon != s_weapon ? " (weapon changed)" : "",
+                        s_wait ? " (waited for release)" : "", s_ai ? " (AI driving)" : "");
         }
     }
 
@@ -580,6 +617,8 @@ namespace ps2_stubs
             setReturnS32(ctx, 0);
             return;
         }
+        if (port == 0 && slot == 0)
+            logWeaponPress(rdram, (data[3] & 0x02u) == 0u); // active low
 
         setReturnS32(ctx, 1);
     }
