@@ -1,4 +1,4 @@
-﻿WWE Crush Hour - native PC port   alpha 0.0.4
+﻿WWE Crush Hour - native PC port   alpha 0.0.5
 =============================================
 
 This is an early alpha. It contains NO game files: you need your own copy of
@@ -10,6 +10,14 @@ Install:  or by hand: double-click "Install WWE Crush Hour.bat" and pick your .i
           and pick the disc drive / a folder with the disc's files). The game data (about 1.1 GB) is
           copied into the GameFiles folder.
 Play:     double-click "Play WWE Crush Hour.bat"
+
+New in alpha 0.0.5
+------------------
+- Fix: random crashes in Battle Royal. The end of an arena video could damage the game's memory.
+- Fix: loading a car could knock a playing video off its place on the disc.
+- Fix: each video left a small piece of memory behind.
+- Controllers: RT / R2 and LT / L2 should now also work on pads whose triggers do not fully come to
+  rest (not tried on such a pad yet: tell us with F3 if it still does not fire).
 
 New in alpha 0.0.4
 ------------------
