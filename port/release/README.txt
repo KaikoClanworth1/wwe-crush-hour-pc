@@ -1,4 +1,4 @@
-﻿WWE Crush Hour - native PC port   alpha 0.0.7
+﻿WWE Crush Hour - native PC port   alpha 0.0.8
 =============================================
 
 This is an early alpha. It contains NO game files: you need your own copy of
@@ -10,6 +10,13 @@ Install:  or by hand: double-click "Install WWE Crush Hour.bat" and pick your .i
           and pick the disc drive / a folder with the disc's files). The game data (about 1.1 GB) is
           copied into the GameFiles folder.
 Play:     double-click "Play WWE Crush Hour.bat"
+
+New in alpha 0.0.8
+------------------
+- The menu after a match and the pause menu: the frame ran off the bottom of the screen. It is now a whole
+  frame in the middle.
+- PS4 controllers: a trigger whose analog value is stuck (seen in a report: R2 at full for a whole match)
+  now works through its on/off signal. Not tried on a real one yet: tell us with F3 if R2 still does not fire.
 
 New in alpha 0.0.7
 ------------------
