@@ -3117,6 +3117,32 @@ extern "C" void ps2x_ws_hud_x(uint8_t *rdram, uint32_t addr)
 #endif
 }
 
+// Widescreen: how far left the scoreboard moves to reach the screen's edge (tools/patch_ws_scoreboard.py), in widths of
+// the HUD layer. That layer covers the middle 3/4 of the screen: 1/8 of the screen is 1/6 of its width.
+extern "C" float ps2x_ws_hud_left()
+{
+#if defined(PS2X_NATIVE_HOST)
+    static const bool s_on = []()
+    {
+        const char *v = std::getenv("PS2X_WS_HUD");
+        return ps2host::config().widescreen && !(v && *v == '0');
+    }();
+    return s_on ? 1.0f / 6.0f : 0.0f;
+#else
+    return 0.0f;
+#endif
+}
+
+// How far past the 4:3 frame's left edge PcplSpriteBank::AddSprite keeps sprites: ps2x_ws_hud_left while the scoreboard
+// is drawn (set = 1 at its start, 0 at its end), else 0. set = -1 only asks.
+extern "C" float ps2x_ws_hud_past_edge(int set)
+{
+    static thread_local bool t_drawing = false;
+    if (set >= 0)
+        t_drawing = set != 0;
+    return t_drawing ? ps2x_ws_hud_left() : 0.0f;
+}
+
 static void eeWatchStore(const R5900Context *ctx, uint32_t vaddr, uint32_t size, uint64_t lo, uint64_t hi)
 {
     static const long long s_watch = std::getenv("PS2X_EE_WATCH") ? std::strtoll(std::getenv("PS2X_EE_WATCH"), nullptr, 16) : -1;
