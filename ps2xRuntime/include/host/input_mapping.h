@@ -101,6 +101,30 @@ namespace ps2host::input
         }
     };
 
+    // PlayStation 4 pads send each trigger twice: its analog position and an on/off bit. Some third-party pads have
+    // one of the two stuck (seen: R2 at 255 for a whole match, so the game never saw a new press). Once a trigger's
+    // bit has been seen going on and off, it decides whether the trigger is pulled at all; a bit that is on while a
+    // working analog value says 0 is ignored. Pads that send only one of the two keep working.
+    struct TwoWayTrigger
+    {
+        bool bitWasOn = false, bitWasOff = false, analogWasZero = false, analogMoved = false;
+
+        // value: 0..32767 from SDL; bit / analog: as in the pad's own report. Returns the value to use.
+        int operator()(int value, bool bit, uint8_t analog)
+        {
+            (bit ? bitWasOn : bitWasOff) = true;
+            if (analog == 0)
+                analogWasZero = true;
+            else
+                analogMoved = true;
+            if (!bit)
+                return bitWasOn ? 0 : value;
+            if (analog == 0 && analogMoved && !bitWasOff)
+                return 0; // the bit is the stuck one
+            return bitWasOff && !analogWasZero ? 32767 : value; // stuck analog: any pull is a full one
+        }
+    };
+
     // PS2 pad buttons by name, in libpad bit order (matches ps2host::PadButton).
     struct ButtonName
     {

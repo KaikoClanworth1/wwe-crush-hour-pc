@@ -140,6 +140,41 @@ void register_pad_input_tests()
             t.IsTrue(down, "a trigger held down stays pressed");
         });
 
+        tc.Run("a PS4 trigger with one of its two signals stuck still works", [](TestCase &t)
+               {
+            // Three pulls; `bit` and `analog` give the pad's report from "is the trigger pulled". SDL reports the
+            // analog value, or full when that is 0 and the bit is on.
+            auto presses = [](auto bit, auto analog)
+            {
+                ps2host::input::TwoWayTrigger two;
+                ps2host::input::TriggerState trigger;
+                double now = 0.0;
+                int count = 0;
+                bool was = false;
+                for (int i = 0; i < 6 * 60; ++i, now += 1.0 / 60.0)
+                {
+                    const bool pulled = (i / 60) % 2 == 1;
+                    const uint8_t a = analog(pulled);
+                    const int sdl = (a == 0 && bit(pulled) ? 255 : a) * 32767 / 255;
+                    const bool down = trigger(two(sdl, bit(pulled), a), now) != 0u;
+                    count += down && !was;
+                    was = down;
+                }
+                return count;
+            };
+            auto works = [](bool p) { return p; };
+            auto on = [](bool) { return true; };
+            auto off = [](bool) { return false; };
+            auto moves = [](bool p) { return static_cast<uint8_t>(p ? 200 : 0); };
+            auto full = [](bool) { return uint8_t{255}; };
+            auto zero = [](bool) { return uint8_t{0}; };
+            t.Equals(presses(works, moves), 3, "both work");
+            t.Equals(presses(works, zero), 3, "only the bit");
+            t.Equals(presses(off, moves), 3, "only the analog value");
+            t.IsTrue(presses(works, full) >= 2, "analog stuck at full: works from the first pull on");
+            t.IsTrue(presses(on, moves) >= 2, "bit stuck on: works from the first pull on");
+        });
+
         tc.Run("key binding names parse to virtual-key codes", [](TestCase &t)
                {
             using ps2host::input::keyCode;

@@ -119,12 +119,77 @@ namespace ps2host::input
         bool g_sdl = false;
         SDL_Gamepad *g_slots[kMaxPads] = {}; // player slot -> controller, in the order they were connected
 
+        // A PlayStation 4 pad's own reports, read next to SDL: SDL passes on only the triggers' analog values
+        // (see TwoWayTrigger).
+        struct Ps4Raw
+        {
+            SDL_hid_device *dev = nullptr;
+            bool known = false; // a report has been read
+            bool l2 = false, r2 = false;
+            uint8_t l2Analog = 0, r2Analog = 0;
+            TwoWayTrigger left, right;
+            int lines = 24; // log lines left
+
+            void open(SDL_Gamepad *g)
+            {
+                close();
+                const char *path = SDL_GetGamepadType(g) == SDL_GAMEPAD_TYPE_PS4 ? SDL_GetGamepadPath(g) : nullptr;
+                dev = path ? SDL_hid_open_path(path) : nullptr;
+                if (dev)
+                    SDL_hid_set_nonblocking(dev, 1);
+            }
+
+            void close()
+            {
+                if (dev)
+                    SDL_hid_close(dev);
+                *this = {};
+            }
+
+            void read(int index)
+            {
+                if (!dev)
+                    return;
+                uint8_t d[128];
+                for (int n = 0; n < 64; ++n) // newest report; the pad sends several per frame
+                {
+                    const int size = SDL_hid_read(dev, d, sizeof(d));
+                    if (size < 0)
+                    {
+                        close();
+                        return;
+                    }
+                    // Report 1 (cable, or Bluetooth before it is set up) or 0x11 (Bluetooth, two bytes more).
+                    const int at = d[0] == 0x01 ? 1 : 3;
+                    if (size == 0)
+                        break;
+                    if ((d[0] != 0x01 && d[0] != 0x11) || size < at + 9)
+                        continue;
+                    const bool newL2 = (d[at + 5] & 0x04) != 0, newR2 = (d[at + 5] & 0x08) != 0;
+                    const bool changed = !known || newL2 != l2 || newR2 != r2;
+                    known = true;
+                    l2 = newL2;
+                    r2 = newR2;
+                    l2Analog = d[at + 7];
+                    r2Analog = d[at + 8];
+                    if (changed && lines > 0)
+                    {
+                        --lines;
+                        std::printf("[input] controller %d raw: L2 %s %d, R2 %s %d\n", index + 1, l2 ? "on" : "off",
+                                    l2Analog, r2 ? "on" : "off", r2Analog);
+                    }
+                }
+            }
+        };
+        Ps4Raw g_ps4[kMaxPads];
+
         void updateSlots()
         {
             for (SDL_Gamepad *&g : g_slots)
             {
                 if (g && !SDL_GamepadConnected(g))
                 {
+                    g_ps4[&g - g_slots].close();
                     SDL_CloseGamepad(g);
                     g = nullptr;
                 }
@@ -146,7 +211,10 @@ namespace ps2host::input
                         if (g)
                         {
                             g_triggers[&g - g_slots] = {};
-                            std::printf("[input] controller connected: %s\n", SDL_GetGamepadName(g));
+                            g_ps4[&g - g_slots].open(g);
+                            std::printf("[input] controller connected: %s (%04x:%04x%s)\n", SDL_GetGamepadName(g),
+                                        SDL_GetGamepadVendor(g), SDL_GetGamepadProduct(g),
+                                        g_ps4[&g - g_slots].dev ? ", raw reports" : "");
                         }
                         break;
                     }
@@ -175,10 +243,17 @@ namespace ps2host::input
                             btn(SDL_GAMEPAD_BUTTON_RIGHT_STICK), btn(SDL_GAMEPAD_BUTTON_START), btn(SDL_GAMEPAD_BUTTON_BACK));
                 p.menu = btn(SDL_GAMEPAD_BUTTON_GUIDE) || btn(SDL_GAMEPAD_BUTTON_TOUCHPAD);
                 auto axis = [g](SDL_GamepadAxis a) { return static_cast<int>(SDL_GetGamepadAxis(g, a)); };
+                int lt = axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), rt = axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+                Ps4Raw &raw = g_ps4[i];
+                raw.read(i);
+                if (raw.known)
+                {
+                    lt = raw.left(lt, raw.l2, raw.l2Analog);
+                    rt = raw.right(rt, raw.r2, raw.r2Analog);
+                }
                 // SDL's stick y axes already point down, like the PS2's.
                 fillAnalog(p, i, axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY), axis(SDL_GAMEPAD_AXIS_RIGHTX),
-                           axis(SDL_GAMEPAD_AXIS_RIGHTY), axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER),
-                           axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), now);
+                           axis(SDL_GAMEPAD_AXIS_RIGHTY), lt, rt, now);
             }
             // Nothing reads SDL's event queue (the host has its own window and message loop): keep it empty.
             SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
@@ -204,6 +279,8 @@ namespace ps2host::input
 #if PS2X_HAS_SDL3
         if (!g_sdl)
             return;
+        for (Ps4Raw &raw : g_ps4)
+            raw.close();
         for (SDL_Gamepad *&g : g_slots)
         {
             if (g)
