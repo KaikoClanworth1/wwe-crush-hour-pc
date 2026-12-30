@@ -847,7 +847,7 @@ namespace
               m_ctx(ctx),
               m_runtime(runtime),
               m_fixedArgs(fixedArgs),
-              m_stackBase(getRegU32(ctx, 29) + 0x10)
+              m_stackBase(getRegU32(ctx, 29)) // no O32 home area: the ninth argument is at 0($sp)
         {
             if (m_fixedArgs < 0)
             {
@@ -880,14 +880,13 @@ namespace
                 ++m_slotIndex;
                 return GPR_U64(m_ctx, reg);
             }
-            if ((m_slotIndex & 1u) != 0u)
-            {
-                ++m_slotIndex;
-            }
-            const uint64_t low = readWordAtSlot(m_slotIndex);
-            const uint64_t high = readWordAtSlot(m_slotIndex + 1u);
-            m_slotIndex += 2u;
-            return low | (high << 32);
+            const uint32_t addr = m_stackBase + (m_slotIndex - 8u) * 8u;
+            ++m_slotIndex;
+            uint32_t low = 0;
+            uint32_t high = 0;
+            (void)tryReadWordFromGuest(m_rdram, m_runtime, addr, low);
+            (void)tryReadWordFromGuest(m_rdram, m_runtime, addr + 4u, high);
+            return static_cast<uint64_t>(low) | (static_cast<uint64_t>(high) << 32);
         }
 
     private:
@@ -900,7 +899,7 @@ namespace
             }
 
             const uint32_t stackIndex = slotIndex - 8u;
-            const uint32_t stackAddr = m_stackBase + stackIndex * 4u;
+            const uint32_t stackAddr = m_stackBase + stackIndex * 8u; // 8 bytes per argument
             uint32_t value = 0;
             (void)tryReadWordFromGuest(m_rdram, m_runtime, stackAddr, value);
             return value;
@@ -922,20 +921,21 @@ namespace
         {
         }
 
+        // A va_list on the EE has one 8-byte slot per argument, whatever its size. (Stepping by 4 read every
+        // second argument as 0: the memory card messages' button prompts, " %s%c%c ", and Lua's errors.)
         uint32_t nextU32()
         {
-            uint32_t value = 0;
-            (void)tryReadWordFromGuest(m_rdram, m_runtime, m_curr, value);
-            m_curr += 4;
-            return value;
+            return static_cast<uint32_t>(nextU64());
         }
 
         uint64_t nextU64()
         {
-            m_curr = (m_curr + 7u) & ~7u;
-            const uint64_t low = nextU32();
-            const uint64_t high = nextU32();
-            return low | (high << 32);
+            uint32_t low = 0;
+            uint32_t high = 0;
+            (void)tryReadWordFromGuest(m_rdram, m_runtime, m_curr, low);
+            (void)tryReadWordFromGuest(m_rdram, m_runtime, m_curr + 4u, high);
+            m_curr += 8;
+            return static_cast<uint64_t>(low) | (static_cast<uint64_t>(high) << 32);
         }
 
     private:
