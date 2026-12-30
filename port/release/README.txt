@@ -1,4 +1,4 @@
-﻿WWE Crush Hour - native PC port   alpha 0.0.6
+﻿WWE Crush Hour - native PC port   alpha 0.0.7
 =============================================
 
 This is an early alpha. It contains NO game files: you need your own copy of
@@ -10,6 +10,15 @@ Install:  or by hand: double-click "Install WWE Crush Hour.bat" and pick your .i
           and pick the disc drive / a folder with the disc's files). The game data (about 1.1 GB) is
           copied into the GameFiles folder.
 Play:     double-click "Play WWE Crush Hour.bat"
+
+New in alpha 0.0.7
+------------------
+- Fix: the sound cut in and out for the first seconds of movies and the superstars' entrances.
+- Controllers: RT / R2 and LT / L2 are read in a new way, for pads where a trigger looked held down
+  all the time, so picked-up weapons never fired (seen in a report from a PS4 controller; not tried on
+  a real one yet: tell us with F3 if it still does not fire).
+- Fix: the button prompts in the memory card messages could show the wrong character.
+- Fix: a harmless script error each time the Iron Man arena was loaded.
 
 New in alpha 0.0.6
 ------------------
